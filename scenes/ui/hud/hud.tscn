@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=2]
+
+[ext_resource path="res://scenes/ui/hud/hud.gd" type="Script" id=1]
+
+[node name="HUD" type="Control"]
+pause_mode = 2
+margin_right = 384.0
+margin_bottom = 256.0
+mouse_filter = 2
+script = ExtResource( 1 )

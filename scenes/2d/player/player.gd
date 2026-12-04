@@ -1,0 +1,348 @@
+extends Area2D
+
+const Rig = preload("res://scripts/rig.gd")
+
+const HURT_R = 2.6
+const BASE_TAG_R = 7.0
+const BASE_SPEED = 90.0
+const BASE_DASH_SPEED = 120.0
+const BASE_CHARGE_TIME = 3.0
+const GHOST_TIME = 1.0
+const SHIELD_RECHARGE = 20.0
+
+var speed = BASE_SPEED
+var dash_speed = BASE_DASH_SPEED
+var dash_slowdown = 0.1
+var tag_r = BASE_TAG_R
+var base_tag_r = BASE_TAG_R
+var rush_t = 0.0
+var magnet_t = 0.0
+const RUSH_TIME = 8.0
+const MAGNET_TIME = 10.0
+var max_hp = 3
+
+enum STATES{dodge, slowdown, ghost}
+var state = STATES.dodge setget set_state
+
+var hp = 3 setget set_hp
+
+var time = 0.0
+var max_time = BASE_CHARGE_TIME
+var slow_stretch = 1.0
+
+var offset = Vector2(8, 8)
+var bounds = Rect2(Globals.world_rect.position + offset, Globals.world_size - 2 * offset)
+
+var dead = true
+
+var ghost_left = 0.0
+var walk_t = 0.0
+var facing = - PI / 2
+var aura = 0.0
+var flash = 0.0
+var shield_ready = false
+var shield_timer = 0.0
+
+var rig
+var look = Vector2.DOWN
+var tag_ring: Sprite
+var ticks: Sprite
+var glow: Sprite
+var shield_ring: Sprite
+
+const key_to_dir = {
+	"up": Vector2.UP, 
+	"down": Vector2.DOWN, 
+	"left": Vector2.LEFT, 
+	"right": Vector2.RIGHT
+}
+
+func _ready():
+	Globals.player = self
+	Signals.connect("reset", self, "on_reset")
+	Signals.connect("upgrade_picked", self, "on_upgrade")
+	build()
+
+func build():
+	glow = Sprite.new()
+	glow.texture = preload("res://assets/gfx/glow.png")
+	glow.material = Fx.add_material
+	glow.modulate = Globals.CYAN
+	glow.z_as_relative = false
+	glow.z_index = 0
+	add_child(glow)
+	
+	ticks = Sprite.new()
+	ticks.texture = preload("res://assets/gfx/ring_ticks.png")
+	ticks.material = Fx.add_material
+	ticks.modulate = Globals.CYAN
+	add_child(ticks)
+	
+	tag_ring = Sprite.new()
+	tag_ring.texture = preload("res://assets/gfx/ring.png")
+	tag_ring.material = Fx.add_material
+	tag_ring.modulate = Globals.CYAN_HI
+	add_child(tag_ring)
+	
+	shield_ring = Sprite.new()
+	shield_ring.texture = preload("res://assets/gfx/ring.png")
+	shield_ring.modulate = Globals.GOLD
+	shield_ring.scale = Vector2(1, 1) * 11.0 * 0.25 / 29.0
+	shield_ring.visible = false
+	add_child(shield_ring)
+	
+	rig = Rig.new()
+	add_child(rig)
+	rig.setup("hitman")
+
+func get_bar_prog():
+	return time / max_time
+
+func apply_upgrades():
+	max_time = BASE_CHARGE_TIME * pow(0.8, Upgrades.level("quick"))
+	slow_stretch = 1.0 + 0.3 * Upgrades.level("long")
+	if Upgrades.level("overclock") > 0:
+		max_time *= 0.6
+		slow_stretch *= 0.75
+	if Upgrades.level("greed") > 0:
+		max_time *= 1.15
+	base_tag_r = BASE_TAG_R * (1.0 + 0.35 * Upgrades.level("wide"))
+	var move = 1.0 + 0.12 * Upgrades.level("speed")
+	speed = BASE_SPEED * move
+	dash_speed = BASE_DASH_SPEED * move
+	max_hp = max(1, 3 + Upgrades.level("life") - Upgrades.level("glass"))
+
+func on_upgrade(id):
+	apply_upgrades()
+	if id == "life":
+		self.hp = max_hp
+	if id == "glass":
+		hp = min(hp, max_hp)
+	if id == "shield":
+		shield_ready = true
+	time = min(time, max_time)
+
+func _process(delta):
+	var rdelta = Globals.real(delta)
+	rush_t = max(0.0, rush_t - rdelta)
+	magnet_t = max(0.0, magnet_t - rdelta)
+	tag_r = base_tag_r * (1.8 if magnet_t > 0.0 else 1.0)
+	update()
+	
+	if not dead:
+		if self.state == STATES.dodge and $GhostBuffer.is_stopped() and max_time - time < $GhostBuffer.wait_time:
+			$GhostBuffer.start()
+		
+		if self.state != STATES.slowdown and time >= max_time:
+			self.state = STATES.slowdown
+			Globals.tags = 0
+			Sfx.play("slow_start")
+			rig.pop(0.4)
+			Signals.emit_signal("shake", 2.0)
+			Signals.emit_signal("slowdown_started")
+			Fx.ring(global_position, Globals.CYAN, 6, 150, 0.09)
+		elif self.state == STATES.slowdown and time == 0.0:
+			self.state = STATES.dodge
+			rig.pop( - 0.3)
+			Signals.emit_signal("shake", 2.5 if Globals.tags > 0 else 1.5)
+			Sfx.play("slow_end")
+			if Globals.tags > 0:
+				Sfx.play("return")
+			Signals.emit_signal("slowdown_over")
+			Signals.emit_signal("returned", Globals.tags, global_position)
+			Fx.ring(global_position, Globals.CYAN, tag_r, 60, 0.35)
+			aftershock()
+			$GhostBuffer.start()
+		
+		if self.state == STATES.slowdown:
+			time -= delta / dash_slowdown / slow_stretch
+		else:
+			time += delta
+		time = clamp(time, 0, max_time)
+		
+		if Upgrades.level("shield") > 0 and not shield_ready:
+			shield_timer -= delta
+			if shield_timer <= 0:
+				shield_ready = true
+				Fx.ring(global_position, Globals.GOLD, 20, 10, 0.3, false)
+		
+		if self.state == STATES.ghost:
+			ghost_left -= rdelta
+			if ghost_left <= 0:
+				self.state = STATES.dodge
+	else:
+		time = 0
+		self.state = STATES.dodge
+	
+	var dir = Vector2.ZERO
+	for key in key_to_dir:
+		if Input.is_action_pressed(key):
+			dir += key_to_dir[key]
+	dir = dir.normalized()
+	
+	if not dead or $DieTimer.is_stopped():
+		self.position += dir * (dash_speed if state == STATES.slowdown else speed) * rdelta * (1.35 if rush_t > 0.0 else 1.0) * Globals.slow_factor
+	self.position.x = clamp(self.position.x, bounds.position.x, bounds.end.x)
+	self.position.y = clamp(self.position.y, bounds.position.y, bounds.end.y)
+	self.position = Globals.push_out(self.position, 5.0)["pos"]
+	
+	if Globals.hitstop > 0.0:
+		Globals.hitstop -= rdelta
+		Engine.time_scale = 0.02
+	elif state == STATES.slowdown:
+		Engine.time_scale = dash_slowdown
+	elif dead and not $DieTimer.is_stopped():
+		Engine.time_scale = 0.2
+	else:
+		Engine.time_scale = 1.0
+	
+	$CollisionShape2D.shape.radius = tag_r if state == STATES.slowdown else HURT_R
+	
+	animate(dir, rdelta)
+
+func animate(dir, rdelta):
+	if dir != Vector2.ZERO:
+		look = dir
+	rig.visible = not dead
+	rig.moving = dir != Vector2.ZERO
+	rig.lean_x = dir.x
+	rig.aim = look
+	rig.stall = state == STATES.slowdown and not dead
+	
+	var blink = 1.0
+	if state == STATES.ghost:
+		blink = 0.35 if int(ghost_left * 12.0) % 2 == 0 else 0.9
+	rig.alpha = blink
+	
+	flash = max(0.0, flash - rdelta * 5.0)
+	rig.flash = flash
+	rig.tick(min(rdelta, 0.05) if Globals.hitstop <= 0.0 else 0.0)
+	
+	var target = 1.0 if state == STATES.slowdown and not dead else 0.0
+	aura = move_toward(aura, target, rdelta * 7.0)
+	var pulse = 0.5 + 0.5 * sin(OS.get_ticks_msec() * 0.012)
+	tag_ring.visible = aura > 0.01
+	ticks.visible = aura > 0.01
+	glow.visible = aura > 0.01
+	tag_ring.scale = Vector2(1, 1) * tag_r * (0.6 + 0.4 * aura) * 0.25 / 29.0
+	tag_ring.modulate.a = aura * (0.75 + 0.25 * pulse)
+	ticks.scale = Vector2(1, 1) * (tag_r + 9.0) * 0.25 / 29.0
+	ticks.rotation -= rdelta * 0.5
+	ticks.modulate.a = aura * 0.7
+	glow.scale = Vector2(1, 1) * (tag_r + 14.0) / 16.0 * 0.25
+	glow.modulate.a = aura * 0.4
+	
+	shield_ring.visible = shield_ready and not dead
+	shield_ring.rotation += rdelta
+
+func aftershock():
+	var lvl = Upgrades.level("shock")
+	if lvl <= 0:
+		return
+	var radius = 56.0 * (1.6 if Upgrades.level("storm") > 0 else 1.0)
+	if Upgrades.level("storm") > 0:
+		for node in Globals.world.get_children():
+			if node.has_method("hurts_player") and node.hurts_player() and node.global_position.distance_to(global_position) < radius:
+				node.die()
+	Fx.ring(global_position, Globals.GOLD, 8, radius, 0.3)
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(global_position) < radius:
+			enemy.knock(global_position.direction_to(enemy.global_position))
+			enemy.hp -= 10 * lvl
+
+func _on_Player_area_entered(area):
+	if not area.has_method("hurts_player") or not area.hurts_player():
+		return
+	
+	if state == STATES.slowdown:
+		area.send_back()
+	elif melee_hit():
+		area.die()
+
+# Takes a hit if vulnerable (used by bullets, runners and hazards). Returns true if it landed.
+func melee_hit():
+	if state != STATES.dodge or not $GhostBuffer.is_stopped() or dead:
+		return false
+	if shield_ready:
+		shield_ready = false
+		shield_timer = SHIELD_RECHARGE
+		Sfx.play("slow_end", 1.4)
+		Fx.ring(global_position, Globals.GOLD, 6, 40, 0.3)
+		Fx.chunks(global_position, Globals.GOLD, 8, 160)
+		self.state = STATES.ghost
+		return true
+	self.hp -= 1
+	return true
+
+# Timed pickups.
+func give(kind):
+	rig.pop(0.3)
+	if kind == "wind":
+		time = max_time
+		Signals.emit_signal("popup", "FULL WIND", global_position, Globals.CYAN_HI)
+	elif kind == "rush":
+		rush_t = RUSH_TIME
+		Signals.emit_signal("popup", "RUSH", global_position, Globals.ORANGE)
+	elif kind == "magnet":
+		magnet_t = MAGNET_TIME
+		Signals.emit_signal("popup", "MAGNET", global_position, Color("b98cff"))
+
+func _draw():
+	if dead:
+		return
+	if rush_t > 0.0:
+		draw_arc(Vector2.ZERO, 13.0, - PI / 2, - PI / 2 + TAU * rush_t / RUSH_TIME, 32, Globals.ORANGE, 1.6, true)
+	if magnet_t > 0.0:
+		draw_arc(Vector2.ZERO, 15.5, - PI / 2, - PI / 2 + TAU * magnet_t / MAGNET_TIME, 32, Color("b98cff"), 1.6, true)
+
+func set_hp(new):
+	new = min(new, max_hp)
+	if new < hp and OS.is_debug_build() and OS.get_environment("SH_GOD") != "":
+		return
+	var diff = new - hp
+	hp = new
+	
+	if not is_inside_tree():
+		return
+	
+	if hp <= 0:
+		if not dead:
+			dead = true
+			Sfx.play("death")
+			Fx.chunks(global_position, Globals.CYAN, 14, 240, 1.3)
+			Fx.chunks(global_position, Color("2b2f3a"), 8, 180, 1.1)
+			Fx.puff(global_position, Color(1, 1, 1), 22, 0.16)
+			Fx.ring(global_position, Globals.CYAN, 6, 90, 0.5)
+			Fx.flash(global_position, Color(1, 1, 1), 60, 0.25)
+			$DieTimer.start()
+			Signals.emit_signal("shake", 4.0)
+			Signals.emit_signal("player_hurt")
+			Signals.emit_signal("game_over")
+	elif diff < 0:
+		Sfx.play("hurt")
+		flash = 1.0
+		rig.hit()
+		Globals.hitstop = 0.12
+		self.state = STATES.ghost
+		Fx.chunks(global_position, Globals.RED, 8, 190, 1.0)
+		Fx.puff(global_position, Color(1, 1, 1), 14, 0.12)
+		Fx.ring(global_position, Globals.RED, 6, 46, 0.3)
+		Signals.emit_signal("shake", 3.0)
+		Signals.emit_signal("player_hurt")
+
+func set_state(new):
+	if new == state:
+		return
+	state = new
+	if state == STATES.ghost:
+		ghost_left = GHOST_TIME
+
+func on_reset():
+	apply_upgrades()
+	shield_ready = false
+	shield_timer = 0.0
+	rush_t = 0.0
+	magnet_t = 0.0
+	self.hp = max_hp
+	dead = false
+	time = 0.0

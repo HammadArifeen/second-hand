@@ -1,0 +1,23 @@
+[remap]
+
+importer="wav"
+type="AudioStreamSample"
+path="res://.import/cover_hit.wav-2d85c60c1a5a8c3f2154d566ee8fc0e6.sample"
+
+[deps]
+
+source_file="res://assets/sfx/cover_hit.wav"
+dest_files=[ "res://.import/cover_hit.wav-2d85c60c1a5a8c3f2154d566ee8fc0e6.sample" ]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=0

@@ -1,0 +1,23 @@
+[remap]
+
+importer="wav"
+type="AudioStreamSample"
+path="res://.import/slow_start.wav-fe7c49d1f6bd7ce4ff1b06005d9fdfc7.sample"
+
+[deps]
+
+source_file="res://assets/sfx/slow_start.wav"
+dest_files=[ "res://.import/slow_start.wav-fe7c49d1f6bd7ce4ff1b06005d9fdfc7.sample" ]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=0

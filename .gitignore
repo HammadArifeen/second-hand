@@ -1,0 +1,7 @@
+.import/
+builds/
+web/
+exports/
+*.zip
+__pycache__/
+tools/sheet_*.png

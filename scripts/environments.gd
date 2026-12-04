@@ -1,0 +1,13 @@
+extends Node
+
+# Cover rectangles (must match tools/gen_env_flat*.py) are in world units.
+const LIST = [
+	{"key": "office", "title": "THE OFFICE", "texture": "res://assets/env/office.png", "accent": Color("7fd0ff"), "cover": [Rect2(92, 58, 58, 24), Rect2(250, 50, 26, 32), Rect2(226, 152, 58, 24), Rect2(108, 164, 22, 22)]},
+	{"key": "rooftop", "title": "THE ROOFTOP", "texture": "res://assets/env/rooftop.png", "accent": Color("ffd27a"), "cover": [Rect2(92, 52, 44, 30), Rect2(248, 166, 44, 30), Rect2(238, 50, 48, 32), Rect2(100, 170, 24, 26)]},
+	{"key": "garage", "title": "THE GARAGE", "texture": "res://assets/env/garage.png", "accent": Color("e8b72e"), "cover": [Rect2(98, 22, 28, 54), Rect2(220, 174, 58, 28), Rect2(144, 96, 16, 16), Rect2(224, 96, 16, 16), Rect2(262, 26, 28, 52)]},
+	{"key": "club", "title": "THE CLUB", "texture": "res://assets/env/club.png", "accent": Color("ff3fa4"), "cover": [Rect2(160, 24, 64, 24), Rect2(96, 28, 24, 24), Rect2(264, 28, 24, 24), Rect2(74, 122, 24, 70), Rect2(286, 122, 24, 66)]},
+	{"key": "subway", "title": "THE SUBWAY", "texture": "res://assets/env/subway.png", "accent": Color("ffd23f"), "cover": [Rect2(112, 60, 16, 16), Rect2(256, 60, 16, 16), Rect2(112, 184, 16, 16), Rect2(176, 28, 40, 26), Rect2(270, 170, 24, 34), Rect2(180, 186, 52, 18)]},
+	{"key": "kitchen", "title": "THE KITCHEN", "texture": "res://assets/env/kitchen.png", "accent": Color("ff9a2e"), "cover": [Rect2(80, 24, 60, 24), Rect2(280, 30, 26, 36), Rect2(152, 104, 80, 26), Rect2(100, 170, 44, 24), Rect2(250, 176, 30, 30)]},
+	{"key": "casino", "title": "THE CASINO", "texture": "res://assets/env/casino.png", "accent": Color("ffd23f"), "cover": [Rect2(148, 22, 88, 20), Rect2(96, 62, 56, 34), Rect2(232, 62, 56, 34), Rect2(90, 160, 44, 30), Rect2(250, 160, 44, 30)]},
+	{"key": "docks", "title": "THE DOCKS", "texture": "res://assets/env/docks.png", "accent": Color("7fd8ff"), "cover": [Rect2(84, 30, 70, 28), Rect2(230, 40, 28, 70), Rect2(96, 150, 28, 62), Rect2(220, 170, 70, 28), Rect2(184, 100, 18, 18)]},
+]

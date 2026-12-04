@@ -1,0 +1,289 @@
+extends Node2D
+
+# One recurring event per environment. Each is announced and telegraphed before it bites.
+
+const TEX_TRAIN = preload("res://assets/gfx/p_train.png")
+const TEX_CAR = preload("res://assets/gfx/p_car.png")
+const TEX_FLAME = preload("res://assets/gfx/p_flame.png")
+const TEX_CRATE = preload("res://assets/gfx/p_crate.png")
+const TEX_WARN = preload("res://assets/gfx/p_warn.png")
+const TEX_GUST = preload("res://assets/gfx/p_gust.png")
+const TEX_DROP = preload("res://assets/gfx/p_drop.png")
+
+const NAMES = {
+	"office": "SPRINKLERS",
+	"rooftop": "CROSSWIND",
+	"garage": "CAR COMING THROUGH",
+	"club": "LIGHTS OUT",
+	"subway": "TRAIN INCOMING",
+	"kitchen": "GREASE FIRE",
+	"casino": "JACKPOT",
+	"docks": "CRATE DROP",
+}
+
+const DARK_SHADER = """
+shader_type canvas_item;
+uniform vec2 center = vec2(128.0, 112.0);
+uniform float amount = 0.0;
+void fragment() {
+	float d = distance(UV * vec2(256.0, 224.0), center);
+	COLOR = vec4(0.02, 0.01, 0.06, smoothstep(34.0, 64.0, d) * amount * 0.94);
+}
+"""
+
+var timer = 14.0
+var active = ""
+var t = 0.0
+var sprite: Sprite
+var dark: ColorRect
+var hit_list = []
+var spots = []
+var wind_dir = 1.0
+var landed = false
+
+func _ready():
+	name = "Hazards"
+	z_index = 3
+	Signals.connect("reset", self, "clear")
+	Signals.connect("game_over", self, "clear")
+	sprite = Sprite.new()
+	sprite.scale = Vector2(0.25, 0.25)
+	sprite.visible = false
+	add_child(sprite)
+	var top = Node2D.new()
+	top.z_as_relative = false
+	top.z_index = 25
+	add_child(top)
+	dark = ColorRect.new()
+	dark.rect_position = Globals.world_rect.position
+	dark.rect_size = Globals.world_size
+	dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh = Shader.new()
+	sh.code = DARK_SHADER
+	var mat = ShaderMaterial.new()
+	mat.shader = sh
+	dark.material = mat
+	dark.visible = false
+	top.add_child(dark)
+
+func clear():
+	active = ""
+	timer = 14.0
+	t = 0.0
+	sprite.visible = false
+	dark.visible = false
+	Globals.wind = Vector2.ZERO
+	Globals.slow_factor = 1.0
+	spots = []
+	update()
+
+func finish():
+	clear()
+	timer = Globals.rng.randf_range(15.0, 22.0)
+
+func _process(delta):
+	if not Globals.world or Globals.world.dead:
+		return
+	if active == "":
+		timer -= delta
+		if timer <= 0.0 and Globals.score >= 3 and Globals.env:
+			start()
+	else:
+		t += delta
+		call("run_" + active, delta)
+	update()
+
+func start():
+	active = Globals.env["key"]
+	t = 0.0
+	hit_list = []
+	landed = false
+	Sfx.play("hazard")
+	Signals.emit_signal("announce", NAMES[active])
+	if active == "rooftop":
+		wind_dir = 1.0 if Globals.rng.randf() < 0.5 else - 1.0
+	elif active == "kitchen":
+		spots = []
+		for _i in range(40):
+			var p = Globals.get_random_world_pos(Vector2(20, 20))
+			var ok = p.distance_to(Globals.player_gpos) > 34.0
+			for s in spots:
+				if s.distance_to(p) < 40.0:
+					ok = false
+			if ok:
+				spots.append(p)
+			if len(spots) >= 4:
+				break
+	elif active == "docks":
+		spots = [Globals.player_gpos]
+	elif active == "casino":
+		Signals.emit_signal("drop", Globals.get_random_world_pos(Vector2(30, 30)), "random")
+		Signals.emit_signal("drop", Globals.get_random_world_pos(Vector2(30, 30)), "heart")
+
+# ---------------------------------------------------------------- shared damage
+func strike(inside: FuncRef, dmg):
+	var p = Globals.player
+	if p and is_instance_valid(p) and not p.dead and inside.call_func(p.global_position):
+		p.melee_hit()
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and not e.dead and not hit_list.has(e) and inside.call_func(e.global_position):
+			hit_list.append(e)
+			e.knock(Vector2.RIGHT.rotated(randf() * TAU), 1.0)
+			e.hp -= dmg
+	for n in Globals.world.get_children():
+		if n.has_method("hurts_player") and not n.dead and inside.call_func(n.global_position):
+			n.die()
+
+var zone = Rect2()
+var zone_c = Vector2.ZERO
+var zone_r = 0.0
+
+func in_zone(p):
+	return zone.has_point(p)
+
+func in_circle(p):
+	return p.distance_to(zone_c) < zone_r
+
+func in_spots(p):
+	for s in spots:
+		if p.distance_to(s) < 12.0:
+			return true
+	return false
+
+# ---------------------------------------------------------------- subway: train
+func run_subway(_delta):
+	if t < 1.7:
+		return
+	var x = - 180.0 + (t - 1.7) * 430.0
+	sprite.texture = TEX_TRAIN
+	sprite.rotation = 0
+	sprite.position = Vector2(x, 128)
+	sprite.visible = true
+	if int(t * 20.0) % 3 == 0:
+		Signals.emit_signal("shake", 1.2)
+	zone = Rect2(x - 150, 108, 300, 40).clip(Globals.world_rect)
+	strike(funcref(self, "in_zone"), 40.0)
+	if x > 570.0:
+		finish()
+
+# ---------------------------------------------------------------- garage: car
+func run_garage(_delta):
+	if t < 1.5:
+		return
+	var y = - 50.0 + (t - 1.5) * 330.0
+	sprite.texture = TEX_CAR
+	sprite.rotation = PI / 2
+	sprite.position = Vector2(192, y)
+	sprite.visible = true
+	zone = Rect2(179, y - 29, 26, 58).clip(Globals.world_rect)
+	strike(funcref(self, "in_zone"), 40.0)
+	if y > 310.0:
+		finish()
+
+# ---------------------------------------------------------------- rooftop: wind
+func run_rooftop(_delta):
+	var k = clamp(min(t, 6.0 - t) * 2.0, 0.0, 1.0)
+	Globals.wind = Vector2(wind_dir * 42.0 * k, 0)
+	if t > 6.0:
+		finish()
+
+# ---------------------------------------------------------------- office: sprinklers
+func run_office(_delta):
+	Globals.slow_factor = 0.6 if t > 0.6 and t < 6.0 else 1.0
+	if t > 6.4:
+		finish()
+
+# ---------------------------------------------------------------- club: blackout
+func run_club(_delta):
+	dark.visible = true
+	var k = clamp(min(t, 5.0 - t) * 3.0, 0.0, 1.0)
+	dark.material.set_shader_param("amount", k)
+	dark.material.set_shader_param("center", Globals.player_gpos - Globals.world_rect.position)
+	if t > 5.0:
+		finish()
+
+# ---------------------------------------------------------------- kitchen: fire
+func run_kitchen(_delta):
+	if t > 1.3 and t < 5.5:
+		if not landed:
+			landed = true
+			Sfx.play("shot_shotgun", 0.7, 0.1)
+			for s in spots:
+				Fx.puff(s, Globals.ORANGE, 14, 0.15)
+		strike(funcref(self, "in_spots"), 20.0)
+	if t > 5.8:
+		finish()
+
+# ---------------------------------------------------------------- casino: jackpot
+func run_casino(_delta):
+	if t > 2.0:
+		finish()
+
+# ---------------------------------------------------------------- docks: crate
+func run_docks(_delta):
+	if t >= 1.5 and not landed:
+		landed = true
+		zone_c = spots[0]
+		zone_r = 17.0
+		strike(funcref(self, "in_circle"), 40.0)
+		Sfx.play("kill_drone", 0.7, 0.1)
+		Signals.emit_signal("shake", 3.5)
+		Fx.puff(zone_c, Color(1, 1, 1), 24, 0.16)
+		Fx.chunks(zone_c, Color("c98a4e"), 12, 240, 1.3)
+		Fx.ring(zone_c, Color(1, 1, 1), 10, 40, 0.3, false)
+		sprite.texture = TEX_CRATE
+		sprite.rotation = 0
+		sprite.position = zone_c
+		sprite.visible = true
+	if t > 2.1:
+		finish()
+
+# ---------------------------------------------------------------- telegraphs
+func warn(pos, blink = true):
+	if blink and int(t * 8.0) % 2 == 0:
+		return
+	draw_texture_rect(TEX_WARN, Rect2(pos - Vector2(8, 8), Vector2(16, 16)), false)
+
+func _draw():
+	if active == "subway":
+		if t < 1.7:
+			draw_rect(Rect2(64, 108, 256, 40), Color(1, 0.25, 0.2, 0.12 + 0.12 * abs(sin(t * 10.0))))
+			for x in [84, 192, 300]:
+				warn(Vector2(x, 128))
+	elif active == "garage":
+		if t < 1.5:
+			draw_rect(Rect2(179, 16, 26, 224), Color(1, 0.25, 0.2, 0.12 + 0.12 * abs(sin(t * 10.0))))
+			for y in [40, 128, 216]:
+				warn(Vector2(192, y))
+	elif active == "rooftop":
+		var k = clamp(min(t, 6.0 - t) * 2.0, 0.0, 1.0)
+		for i in range(14):
+			var x = fposmod(i * 71.0 + t * 260.0 * wind_dir, 300.0) + 42.0
+			var y = 26.0 + fposmod(i * 47.0, 208.0)
+			draw_texture_rect(TEX_GUST, Rect2(x - 24, y - 5, 48, 10), false, Color(1, 1, 1, 0.55 * k))
+	elif active == "office":
+		var k = clamp(min(t, 6.4 - t) * 2.0, 0.0, 1.0)
+		draw_rect(Globals.world_rect, Color(0.5, 0.8, 1.0, 0.1 * k))
+		for i in range(46):
+			var x = 66.0 + fposmod(i * 53.7, 252.0)
+			var y = 16.0 + fposmod(i * 37.1 + t * 150.0, 224.0)
+			draw_texture_rect(TEX_DROP, Rect2(x, y, 5, 5), false, Color(1, 1, 1, 0.75 * k))
+	elif active == "kitchen":
+		for i in range(len(spots)):
+			var s = spots[i]
+			if t < 1.3:
+				draw_arc(s, 12.0, 0, TAU, 24, Color(1, 0.4, 0.2, 0.8), 1.4, true)
+				warn(s)
+			elif t < 5.5:
+				var f = 1.0 + 0.15 * sin(t * 18.0 + i * 2.0)
+				draw_circle(s + Vector2(0, 4), 10.0, Color(1, 0.5, 0.15, 0.3))
+				for o in [Vector2( - 6, 2), Vector2(6, 2), Vector2(0, - 3)]:
+					var sz = Vector2(13, 16) * f
+					draw_texture_rect(TEX_FLAME, Rect2(s + o - Vector2(sz.x / 2, sz.y - 6), sz), false)
+	elif active == "docks":
+		if t < 1.5:
+			var s = spots[0]
+			var k = t / 1.5
+			draw_circle(s, 6.0 + 11.0 * k, Color(0, 0, 0, 0.18 + 0.3 * k))
+			draw_arc(s, 17.0, 0, TAU, 28, Color(1, 0.3, 0.2, 0.9), 1.4, true)
+			warn(s + Vector2(0, - 22))
