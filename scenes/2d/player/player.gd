@@ -203,7 +203,9 @@ func _process(delta):
 func animate(dir, rdelta):
 	if dir != Vector2.ZERO:
 		look = dir
-	rig.visible = not dead
+	# after the death burst the hitman comes back as a see-through ghost, so you can steer to the rewind mark
+	var ghost = dead and not Globals.world.first_run and $DieTimer.is_stopped()
+	rig.visible = not dead or ghost
 	rig.moving = dir != Vector2.ZERO
 	rig.lean_x = dir.x
 	rig.aim = look
@@ -212,7 +214,7 @@ func animate(dir, rdelta):
 	var blink = 1.0
 	if state == STATES.ghost:
 		blink = 0.35 if int(ghost_left * 12.0) % 2 == 0 else 0.9
-	rig.alpha = blink
+	rig.alpha = 0.5 + 0.12 * sin(OS.get_ticks_msec() * 0.008) if ghost else blink
 	
 	flash = max(0.0, flash - rdelta * 5.0)
 	rig.flash = flash

@@ -216,7 +216,7 @@ func _process(delta):
 		over_t += rdelta
 		over.visible = over_t > 0.9
 		over.modulate.a = clamp((over_t - 0.9) * 3.0, 0.0, 1.0)
-		over_hint.modulate.a = (0.55 + 0.45 * sin(t * 4.0)) if over_t > 3.0 else 0.0
+		over_hint.modulate.a = (0.55 + 0.45 * sin(t * 4.0)) if over_t > 2.4 else 0.0
 	
 	for p in popups.get_children():
 		p.position.y -= rdelta * 12.0
