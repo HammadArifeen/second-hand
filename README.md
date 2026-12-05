@@ -20,7 +20,7 @@ Made by Xenotype - https://xenotype.itch.io
 
 ## Leaderboard
 
-Scores live in a Firestore database (project `second-hand-board`), reached through its REST API from `scripts/board.gd`. The security rules in `tools/firestore.rules` only allow adding or raising your own score.
+Scores live in a Firestore database (project `second-hand-board`), reached through its REST API from `scripts/board.gd`. The security rules in `tools/firestore.rules` only allow adding or raising your own score, cap scores at 999, and let each entry be written at most once every 30 seconds.
 
 ## Building
 

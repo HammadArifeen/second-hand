@@ -7,7 +7,10 @@ extends Node
 
 signal changed()
 
-const BASE = "https://firestore.googleapis.com/v1/projects/second-hand-board/databases/(default)/documents/"
+const DOCS = "projects/second-hand-board/databases/(default)/documents/"
+const BASE = "https://firestore.googleapis.com/v1/" + DOCS
+const COMMIT = "https://firestore.googleapis.com/v1/projects/second-hand-board/databases/(default)/documents:commit"
+const MAX_SCORE = 999 # the server rejects anything higher
 const SAVE_PATH = "user://board.cfg"
 const FETCH = 50
 const WEEK = 604800
@@ -110,12 +113,21 @@ func submit(score):
 	if pending == 0:
 		refresh()
 
+# Writes go through commit so the server stamps its own clock into t; the rules use it to
+# refuse a second write to the same entry within 30 seconds.
 func send(board, score):
-	var body = {"fields": {
-		"name": {"stringValue": player_name},
-		"score": {"integerValue": str(int(score))},
-	}}
-	call_request(BASE + board + "/" + id, HTTPClient.METHOD_PATCH, to_json(body), ["send", board, score])
+	score = min(int(score), MAX_SCORE)
+	var body = {"writes": [{
+		"update": {
+			"name": DOCS + board + "/" + id,
+			"fields": {
+				"name": {"stringValue": player_name},
+				"score": {"integerValue": str(score)},
+			},
+		},
+		"updateTransforms": [{"fieldPath": "t", "setToServerValue": "REQUEST_TIME"}],
+	}]}
+	call_request(COMMIT, HTTPClient.METHOD_POST, to_json(body), ["send", board, score])
 
 func refresh():
 	call_request(BASE + week_key() + "?orderBy=score%20desc&pageSize=" + str(FETCH), HTTPClient.METHOD_GET, "", ["list", "week", 0])
