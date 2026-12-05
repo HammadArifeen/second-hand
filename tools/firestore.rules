@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// Second Hand leaderboard: anyone may read the boards and add or raise their own score.
+// Nobody can delete entries, lower a score, or write anything else.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isBoard(b) {
+      return b == 'alltime' || b.matches('w[0-9]{4,6}');
+    }
+    function valid(d) {
+      return d.keys().hasOnly(['name', 'score'])
+        && d.name is string
+        && d.name.matches('[A-Z0-9 .-]{1,10}')
+        && d.score is int
+        && d.score >= 0
+        && d.score < 100000;
+    }
+    match /{board}/{player} {
+      allow read: if isBoard(board);
+      allow create: if isBoard(board) && player.matches('[a-f0-9]{16}') && valid(request.resource.data);
+      allow update: if isBoard(board) && valid(request.resource.data) && request.resource.data.score >= resource.data.score;
+      allow delete: if false;
+    }
+  }
+}

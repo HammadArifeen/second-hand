@@ -33,6 +33,7 @@ Globals="*res://scripts/globals.gd"
 Upgrades="*res://scripts/upgrades.gd"
 Sfx="*res://scripts/sfx.gd"
 Fx="*res://scripts/fx.gd"
+Board="*res://scripts/board.gd"
 
 [display]
 
