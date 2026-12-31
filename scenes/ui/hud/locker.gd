@@ -6,9 +6,9 @@ const ST = preload("res://scripts/stroke_text.gd")
 const Rig = preload("res://scripts/rig.gd")
 const MUTED = Color("7d8799")
 const CX = 192.0
-const COLS = 7
-const CELL = Vector2(33, 31)
-const TOP = Vector2(93, 55)
+const COLS = 10
+const CELL = Vector2(28, 29)
+const MID = Vector2(224, 56) # middle of the grid's first row
 const CLOSE = Rect2(330, 8, 46, 16)
 
 var open = false
@@ -32,7 +32,7 @@ func _ready():
 	for i in range(len(list)):
 		var s = Sprite.new()
 		s.texture = load("res://assets/gfx/p_hat_" + list[i]["id"] + ".png")
-		s.scale = Vector2(0.25, 0.25)
+		s.scale = Vector2(0.23, 0.23)
 		s.position = cell(i)
 		add_child(s)
 		icons.append(s)
@@ -44,9 +44,9 @@ func _ready():
 	detail = text("", 4.4, Globals.CREAM, Vector2(CX, 120), 1)
 	progress = text("", 4, MUTED, Vector2(CX, 138), 1)
 	text("RECORDS", 6, Globals.CREAM, Vector2(CX, 156), 1)
-	for i in range(8):
+	for i in range(10):
 		var x = 70.0 + (i % 2) * 130.0
-		var y = 172.0 + (i / 2) * 12.0
+		var y = 170.0 + (i / 2) * 11.0
 		numbers.append([text("", 4.2, MUTED, Vector2(x, y)), text("", 4.2, Globals.CREAM, Vector2(x + 114, y), 2)])
 	text("ARROWS OR WASD TO LOOK  -  SPACE TO WEAR  -  ESC TO CLOSE", 3.6, MUTED, Vector2(CX, 232), 1)
 
@@ -61,7 +61,7 @@ func text(string, size, color, pos, align = 0):
 func cell(i):
 	var row = i / COLS
 	var in_row = min(COLS, len(list) - row * COLS)
-	return Vector2(CX + (i % COLS - (in_row - 1) / 2.0) * CELL.x, TOP.y + row * CELL.y)
+	return Vector2(MID.x + (i % COLS - (in_row - 1) / 2.0) * CELL.x, MID.y + row * CELL.y)
 
 func show_locker():
 	if open:
@@ -99,13 +99,12 @@ func refresh():
 	else:
 		progress.text = "%d / %d" % [min(Records.get_stat(c["stat"]), c["goal"]), c["goal"]]
 	rig.set_hat("hat_" + (c["id"] if have else Records.hat), Records.HATS[c["id"] if have else Records.hat])
-	var bosses = 0
-	for i in range(4):
-		bosses += Records.get_stat("boss_" + str(i))
+	var bosses = Records.get_stat("bosses")
 	var rows = [["RUNS", Records.get_stat("runs")], ["TIME PLAYED", Records.clock(Records.get_stat("seconds"))], 
 		["KILLS", Records.get_stat("kills")], ["BOSSES BEATEN", bosses], 
 		["BULLETS RETURNED", Records.get_stat("returned")], ["BEST RETURN", "X" + str(Records.get_stat("best_return"))], 
-		["NEAR MISSES", Records.get_stat("grazes")], ["LOCATIONS MASTERED", "%d / %d" % [len(Records.visited), len(Environments.LIST)]]]
+		["NEAR MISSES", Records.get_stat("grazes")], ["LOCATIONS MASTERED", "%d / %d" % [len(Records.visited), len(Environments.LIST)]], 
+		["CONTRACTS PAID", Records.get_stat("contracts")], ["BEST BOSS RUSH", Records.get_stat("best_rush")]]
 	for i in range(len(rows)):
 		numbers[i][0].text = rows[i][0]
 		numbers[i][1].text = str(rows[i][1])
@@ -138,7 +137,7 @@ func _process(delta):
 	rig.aim = Vector2(sin(t * 0.9), 0.5)
 	rig.tick(rdelta)
 	for i in range(len(icons)):
-		icons[i].scale = Vector2(0.25, 0.25) * (1.25 + 0.05 * sin(t * 5.0) if i == selected else 1.0)
+		icons[i].scale = Vector2(0.23, 0.23) * (1.2 + 0.05 * sin(t * 5.0) if i == selected else 1.0)
 	if Input.is_action_just_pressed("left"):
 		select(selected - 1)
 	elif Input.is_action_just_pressed("right"):

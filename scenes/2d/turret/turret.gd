@@ -16,12 +16,13 @@ var burst_left = 0
 var burst_gap = 0.0
 var spiral_a = 0.0
 var enraged = false
+var pace = 1.0 # below 1 while its owner is slowed
 
 const bullet_scene = preload("res://scenes/2d/bullet/bullet.tscn")
-# indexed by Enums.KINDS: guard, shotgunner, sniper, drone, shield, bomber, runner, medic, boss, thief, magician
-const SOUNDS = ["shot_pistol", "shot_shotgun", "shot_sniper", "shot_drone", "shot_pistol", "shot_shotgun", "shot_pistol", "shot_pistol", "shot_pistol", "shot_pistol", "shot_drone"]
-const MUZZLE = [18.0, 26.0, 29.0, 14.0, 14.0, 26.0, 10.0, 18.0, 38.0, 10.0, 20.0]
-const ORIGIN = [Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, - 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 4), Vector2(0, 2.6), Vector2(0, 2.6)]
+# indexed by Enums.KINDS
+const SOUNDS = ["shot_pistol", "shot_shotgun", "shot_sniper", "shot_drone", "shot_pistol", "shot_shotgun", "shot_pistol", "shot_pistol", "shot_pistol", "shot_pistol", "shot_drone", "shot_pistol", "shot_pistol", "shot_drone"]
+const MUZZLE = [18.0, 26.0, 29.0, 14.0, 14.0, 26.0, 10.0, 18.0, 38.0, 10.0, 20.0, 18.0, 18.0, 13.0]
+const ORIGIN = [Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, - 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 4), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6)]
 
 func _ready():
 	self.data = data
@@ -43,6 +44,12 @@ func set_data(new):
 	else:
 		$FireTimer.start(data.fire_time + 0.35)
 
+# Deep freeze: nothing ticks until it thaws.
+func hold(on):
+	$FireTimer.paused = on
+	$ReloadTimer.paused = on
+	set_process(not on)
+
 # 0..1 while a sniper is lining up a shot.
 func get_charge():
 	if not data or data.kind != Enums.KINDS.sniper or $ReloadTimer.is_stopped():
@@ -50,6 +57,11 @@ func get_charge():
 	return clamp(1.0 - $ReloadTimer.time_left / 1.2, 0.0, 1.0)
 
 func _process(delta):
+	if pace < 1.0:
+		# hand back part of the time that just went by
+		for timer in [$FireTimer, $ReloadTimer]:
+			if not timer.is_stopped():
+				timer.start(timer.time_left + delta * (1.0 - pace))
 	if data.mode == Enums.TURRET_MODES.target:
 		var want = global_position.direction_to(Globals.player_gpos)
 		if data.kind == Enums.KINDS.shield:
@@ -65,7 +77,7 @@ func _process(delta):
 		charge_played = true
 		Sfx.play_at("sniper_charge", global_position)
 	if data.boss:
-		boss_process(delta)
+		boss_process(delta * pace)
 
 func pick_kind():
 	if data.kind == Enums.KINDS.bomber:
@@ -75,9 +87,9 @@ func pick_kind():
 	if data.kind == Enums.KINDS.sniper or data.boss:
 		return ""
 	var r = Globals.rng.randf()
-	if Globals.score >= 8 and r < 0.04:
+	if Globals.heat() >= 8 and r < 0.04:
 		return "gold"
-	if Globals.score >= 30 and r < 0.13:
+	if Globals.heat() >= 30 and r < 0.13:
 		return "explosive"
 	return ""
 
@@ -131,8 +143,8 @@ func _on_ReloadTimer_timeout():
 # ---------------------------------------------------------------- boss
 # Every boss cycles three patterns, each built to be tagged in bulk. Below half health it rests less
 # between them and adds a fourth. BURSTS holds how many volleys each pattern has, per boss.
-const BURSTS = [[2, 14, 26, 16], [12, 3, 18, 30], [3, 3, 7, 2], [2, 3, 12, 2]]
-const ATTACKS = ["attack_boss", "attack_clock", "attack_demo", "attack_warden"]
+const BURSTS = [[2, 14, 26, 16], [12, 3, 18, 30], [3, 3, 7, 2], [2, 3, 12, 2], [4, 3, 24, 2], [9, 6, 6, 14]]
+const ATTACKS = ["attack_boss", "attack_clock", "attack_demo", "attack_warden", "attack_dealer", "attack_double"]
 
 func enrage():
 	if enraged:
@@ -295,3 +307,76 @@ func side_wall(from_left):
 			continue
 		var at = r.position + (Vector2(4, (i + 0.5) * step) if from_left else Vector2((i + 0.5) * step, 4))
 		emit_bullet(Vector2.RIGHT if from_left else Vector2.DOWN, 58.0, null, {}, at)
+
+# The Dealer throws cards: fans that curl both ways, a hand laid out in the air before it flies, a
+# roulette spin that changes direction; then rings of cards that come off the walls.
+func attack_dealer():
+	if pattern == 0:
+		for i in range(7):
+			emit_bullet(dir.rotated((i - 3) * 0.2), 86.0, dir, {"kind": "card", "curve": 0.8 if burst_left % 2 == 0 else - 0.8})
+		Sfx.play_at("deal", global_position, 0.8, 0.05)
+		return 0.65
+	elif pattern == 1:
+		var from = global_position + ORIGIN[data.kind]
+		for i in range(7):
+			emit_bullet(dir.rotated((i - 3) * 0.42), 104.0, null, {"kind": "card", "hang": 0.32 + 0.05 * i}, from)
+		Sfx.play_at("deal", global_position, 1.0, 0.05)
+		return 1.0
+	elif pattern == 3:
+		ring(18, 74.0, {"kind": "card", "bounces": 1})
+		spiral_a += TAU / 36.0
+		Sfx.play_at("deal", global_position, 0.6, 0.05)
+		return 1.0
+	for k in range(3):
+		emit_bullet(Vector2.RIGHT.rotated(spiral_a + k * TAU / 3.0), 74.0, null, {"kind": "card"})
+	spiral_a += 0.24 if burst_left % 16 >= 8 else - 0.24
+	Sfx.play_at("tick", global_position, 1.3, 0.05, 2.0)
+	return 0.11
+
+# The Double turns the player's own path against them: shots laid along it, shots fired from both
+# sides of the mirror, shots from all four reflections; then two spirals and the path together.
+func attack_double():
+	if pattern == 0:
+		lay_shot()
+		return 0.2
+	elif pattern == 1:
+		var r = Globals.world_rect
+		var other = Vector2(r.position.x + r.end.x - global_position.x, global_position.y)
+		for s in [ - 1, 0, 1]:
+			emit_bullet(dir.rotated(s * 0.2), 92.0, dir)
+			if not Globals.in_cover(other, 3.0) and other.distance_to(Globals.player_gpos) > 40.0:
+				emit_bullet(other.direction_to(Globals.player_gpos).rotated(s * 0.2), 92.0, null, {}, other)
+		flash_muzzle()
+		Fx.puff(other, Color(1, 1, 1), 8, 0.1)
+		Sfx.play_at("shot_pistol", global_position, 0.85, 0.05)
+		return 0.45
+	elif pattern == 2:
+		var c = Globals.world_rect.position + Globals.world_size / 2.0
+		var off = Globals.player_gpos - c
+		for m in [Vector2( - 1, 1), Vector2(1, - 1), Vector2( - 1, - 1)]:
+			lay_at(c + off * m)
+		Sfx.play_at("blink", global_position, 1.2, 0.05)
+		return 0.5
+	for k in range(2):
+		emit_bullet(Vector2.RIGHT.rotated(spiral_a * (1 if k == 0 else - 1) + k * PI), 76.0)
+	spiral_a += 0.45
+	if burst_left % 3 == 0:
+		lay_shot()
+	Sfx.play_at("shot_drone", global_position, 1.1, 0.1)
+	return 0.16
+
+# A shot that waits where the player was a moment ago, then takes aim.
+func lay_shot():
+	var trail = Globals.player.trail
+	var i = 6 + (burst_left % 4) * 5
+	if i < len(trail):
+		lay_at(trail[i])
+	Sfx.play_at("blink", global_position, 1.5, 0.08, - 4.0)
+
+func lay_at(at):
+	# never right on top of the player
+	if at.distance_to(Globals.player_gpos) < 26.0:
+		at = Globals.player_gpos + Vector2.RIGHT.rotated(Globals.rng.randf() * TAU) * 46.0
+	if Globals.world_rect.grow( - 3.0).has_point(at) and not Globals.in_cover(at, 2.0):
+		emit_bullet(at.direction_to(Globals.player_gpos), 92.0, null, {"hang": 0.02}, at)
+		Fx.flash(at, Color(1, 0.4, 0.4), 9, 0.2)

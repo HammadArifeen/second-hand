@@ -6,6 +6,7 @@ const CARD = preload("res://scenes/ui/hud/card.gd")
 const PAUSE_MENU = preload("res://scenes/ui/hud/pause_menu.gd")
 const PANELS = preload("res://scenes/ui/hud/panels.gd")
 const LOCKER = preload("res://scenes/ui/hud/locker.gd")
+const SETUP = preload("res://scenes/ui/hud/setup.gd")
 const TOUCH = preload("res://scenes/ui/hud/touch.gd")
 const HEART = preload("res://assets/gfx/heart.png")
 const HEART_EMPTY = preload("res://assets/gfx/heart_empty.png")
@@ -41,6 +42,14 @@ const ICONS = {
 	"second": preload("res://assets/gfx/p_icon_second.png"), 
 	"pinball": preload("res://assets/gfx/p_icon_pinball.png"), 
 	"slipstream": preload("res://assets/gfx/p_icon_slipstream.png"), 
+	"gravity": preload("res://assets/gfx/p_icon_gravity.png"), 
+	"frost": preload("res://assets/gfx/p_icon_frost.png"), 
+	"spite": preload("res://assets/gfx/p_icon_spite.png"), 
+	"pockets": preload("res://assets/gfx/p_icon_pockets.png"), 
+	"hunter": preload("res://assets/gfx/p_icon_hunter.png"), 
+	"echo": preload("res://assets/gfx/p_icon_echo.png"), 
+	"perpetual": preload("res://assets/gfx/p_icon_perpetual.png"), 
+	"zero": preload("res://assets/gfx/p_icon_zero.png"), 
 }
 
 const MUTED = Color("7d8799")
@@ -67,6 +76,14 @@ var title_logo
 var title_board
 var title_name
 var title_keys
+var title_setup
+var kills_label
+var picker_hint
+var setup
+var contract # plate in the right column while a contract runs
+var contract_text
+var contract_num
+var contract_bar
 var title_boards
 var over_boards
 var over_rank
@@ -171,7 +188,7 @@ func build():
 	text(self, "EDGES", 4, MUTED, Vector2(6, 68))
 	edges = Node2D.new()
 	add_child(edges)
-	text(self, "KILLS", 4, MUTED, Vector2(6, 192))
+	kills_label = text(self, "KILLS", 4, MUTED, Vector2(6, 192))
 	kills_num = text(self, "000", 13, Globals.CREAM, Vector2(6, 201), 0, 0.16)
 	best_text = text(self, "", 4, MUTED, Vector2(6, 226))
 	
@@ -188,7 +205,15 @@ func build():
 	status_text = text(self, "", 4, Globals.CYAN, Vector2(355, 82), 1)
 	hazard_text = text(self, "", 4, Globals.RED, Vector2(355, 104), 1)
 	text(self, "LOCATION", 3.5, MUTED, Vector2(355, 222), 1)
-	env_text = text(self, "", 4, Globals.CREAM, Vector2(355, 230), 1)
+	env_text = text(self, "", 3.4, Globals.CREAM, Vector2(355, 230), 1)
+	contract = Node2D.new()
+	contract.visible = false
+	add_child(contract)
+	bar(contract, Rect2(330, 189, 51, 25), Globals.GOLD)
+	bar(contract, Rect2(331, 190, 49, 23), Globals.INK)
+	contract_text = text(contract, "", 3.0, Globals.GOLD, Vector2(355, 193.5), 1)
+	contract_num = text(contract, "", 3.8, Globals.CREAM, Vector2(355, 204), 1)
+	contract_bar = bar(contract, Rect2(331, 211, 49, 2), Globals.GOLD)
 	
 	# boss health, along the top edge of the arena
 	boss_bar = Node2D.new()
@@ -224,9 +249,10 @@ func build():
 	title.add_child(title_board)
 	text(title_board, "LEADERBOARD", 10, Globals.CREAM, Vector2(CX, 24), 1, 0.16)
 	title_boards = boards(title_board, 50, 8, 12.0)
-	title_prompt = text(title, "WASD OR ARROW KEYS TO BEGIN", 5.5, Globals.CREAM, Vector2(CX, 172), 1, 0.17)
-	title_name = text(title, "", 4.2, MUTED, Vector2(CX, 194), 1)
-	title_keys = text(title, "", 3.6, MUTED, Vector2(CX, 206), 1)
+	title_prompt = text(title, "WASD OR ARROW KEYS TO BEGIN", 5.5, Globals.CREAM, Vector2(CX, 168), 1, 0.17)
+	title_setup = text(title, "", 4.2, Globals.GOLD, Vector2(CX, 183), 1)
+	title_name = text(title, "", 4.2, MUTED, Vector2(CX, 195), 1)
+	title_keys = text(title, "", 3.6, MUTED, Vector2(CX, 207), 1)
 	text(title, "MADE BY XENOTYPE  -  XENOTYPE.ITCH.IO", 3.6, MUTED, Vector2(CX, 226), 1)
 	
 	# game over
@@ -236,7 +262,7 @@ func build():
 	dim(over, 0.7)
 	text(over, "TIME'S UP", 18, Globals.RED, Vector2(CX, 62), 1, 0.15)
 	over_kills = text(over, "", 8, Globals.CREAM, Vector2(CX, 100), 1, 0.16)
-	over_best = text(over, "", 5.5, MUTED, Vector2(CX, 120), 1)
+	over_best = text(over, "", 5.5, MUTED.linear_interpolate(Globals.CREAM, 0.5), Vector2(CX, 120), 1)
 	over_run = text(over, "", 4, MUTED.linear_interpolate(Globals.CREAM, 0.5), Vector2(CX, 133), 1)
 	over_hint = text(over, "WALK INTO THE REWIND MARK TO GO AGAIN", 4.5, Globals.CYAN, Vector2(CX, 146), 1)
 	over_rank = text(over, "", 4.5, Globals.GOLD, Vector2(CX, 160), 1, 0.17)
@@ -260,7 +286,7 @@ func build():
 	add_child(picker)
 	picker_dim = dim(picker, 0.68)
 	text(picker, "PICK YOUR EDGE", 9, Globals.CREAM, Vector2(CX, 40), 1, 0.16)
-	text(picker, "A / D TO CHOOSE  -  SPACE TO CONFIRM  -  OR PRESS 1 2 3", 3.6, MUTED, Vector2(CX, 200), 1)
+	picker_hint = text(picker, "A / D TO CHOOSE  -  SPACE TO CONFIRM  -  OR PRESS 1 2 3", 3.6, MUTED, Vector2(CX, 200), 1)
 	
 	menu = Node2D.new()
 	menu.set_script(PAUSE_MENU)
@@ -268,6 +294,9 @@ func build():
 	locker = Node2D.new()
 	locker.set_script(LOCKER)
 	add_child(locker)
+	setup = Node2D.new()
+	setup.set_script(SETUP)
+	add_child(setup)
 	
 	# unlock notices, along the bottom of the arena
 	toast = Node2D.new()
@@ -275,6 +304,7 @@ func build():
 	add_child(toast)
 	bar(toast, Rect2( - 72, - 11, 144, 23), Globals.GOLD)
 	bar(toast, Rect2( - 71, - 10, 142, 21), Globals.INK)
+	bar(toast, Rect2( - 69, - 8, 22, 17), Color("5b6785"))
 	toast_hat = Sprite.new()
 	toast_hat.scale = Vector2(0.26, 0.26)
 	toast_hat.position = Vector2( - 58, 0)
@@ -322,8 +352,7 @@ func _process(delta):
 			if Input.is_action_just_pressed(key):
 				tut = false
 		if not tut:
-			Sfx.play("ui_select")
-			Signals.emit_signal("reset")
+			start_run()
 	title.visible = tut
 	title_prompt.modulate.a = 0.55 + 0.45 * sin(t * 4.0)
 	if tut:
@@ -341,6 +370,7 @@ func _process(delta):
 			title_name.text = "TAP HERE TO SET YOUR NAME" if touch.used else "PRESS N TO SET YOUR NAME"
 		else:
 			title_name.text = "PLAYING AS " + Board.player_name + ("  -  TAP TO CHANGE" if touch.used else "  -  N TO CHANGE")
+		title_setup.text = Modes.get_def(Modes.LIST, Modes.current)["name"] + "  -  " + Modes.get_def(Modes.WATCHES, Modes.watch)["name"] + ("  -  TAP TO CHANGE" if touch.used else "  -  M TO CHANGE")
 		title_prompt.text = "TAP TO BEGIN" if touch.used else "WASD OR ARROW KEYS TO BEGIN"
 		title_keys.text = "OPTIONS        HATS AND RECORDS" if touch.used else "ESC FOR OPTIONS  -  L FOR HATS AND RECORDS"
 	if naming:
@@ -361,12 +391,16 @@ func _process(delta):
 		elif gauge.active:
 			status_text.text = "TIME STALLED"
 			status_text.color = Globals.CYAN_HI
+		elif player.ready_to_stall():
+			status_text.text = "READY\n2ND FINGER" if touch.used else "READY\nPRESS SPACE"
+			status_text.color = Globals.GOLD
 		else:
 			status_text.text = "WINDING"
 			status_text.color = MUTED
 	
 	update_boss_bar(rdelta)
 	update_toast(rdelta)
+	update_contract()
 	
 	kills_num.text = "%03d" % Globals.score
 	if Globals.score > shown_score:
@@ -375,7 +409,9 @@ func _process(delta):
 	kills_punch = max(0.0, kills_punch - rdelta * 5.0)
 	kills_num.scale = Vector2(1, 1) * (1.0 + 0.45 * kills_punch)
 	kills_num.position.y = 201 - 5.0 * kills_punch
-	best_text.text = "BEST %d" % max(Globals.best, Globals.score) if max(Globals.best, Globals.score) > 0 else ""
+	var top = max(Modes.best(), Globals.score)
+	best_text.text = "BEST %d" % top if top > 0 else ""
+	kills_label.text = "BOSSES" if Modes.current == "rush" else "KILLS"
 	
 	if banner_t > 0:
 		banner_t -= rdelta
@@ -430,7 +466,7 @@ func update_toast(rdelta):
 			var next = toasts.pop_front()
 			toast_name.text = next[0]
 			toast_detail.text = next[1]
-			toast_hat.texture = load("res://assets/gfx/p_hat_" + next[2] + ".png")
+			toast_hat.texture = load("res://assets/gfx/p_" + next[2] + ".png")
 			toast_t = TOAST_TIME
 			# keep clear of the player: slide in from the far side of the room
 			toast_low = Globals.player_gpos.y < 128.0 or tut
@@ -441,8 +477,22 @@ func update_toast(rdelta):
 	toast.visible = true
 	toast.position = Vector2(CX, 262.0 - 37.0 * ease(k, 0.4) if toast_low else - 10.0 + 42.0 * ease(k, 0.4))
 
-func on_toast(msg, detail, hat):
-	toasts.append([msg, detail, hat])
+func on_toast(msg, detail, icon):
+	toasts.append([msg, detail, icon])
+
+func update_contract():
+	var c = Globals.world.contracts.active if Globals.world and is_instance_valid(Globals.world) and Globals.world.contracts else null
+	contract.visible = c != null
+	if c == null:
+		return
+	contract_text.text = c["text"].replace("\n", " ")
+	contract_num.text = "%d / %d" % [c["have"], c["goal"]]
+	contract_bar.rect_size.x = 49.0 * clamp(c["time"] / c["limit"], 0.0, 1.0)
+
+func start_run():
+	tut = false
+	Sfx.play("ui_select")
+	Signals.emit_signal("reset")
 
 # A one-use edge is gone: grey out its icon.
 func on_edge_spent(_id):
@@ -456,7 +506,7 @@ func on_slowdown_started():
 
 # True while any menu is over the game.
 func covered():
-	return picker_open or naming or menu.open or locker.open
+	return picker_open or naming or menu.open or locker.open or setup.open
 
 func can_pause():
 	return not covered() and not get_tree().paused
@@ -477,6 +527,8 @@ func rebuild_edges(_id = null):
 		var pos = Vector2(11 + (i % 2) * 26, 82 + (i / 2) * 13)
 		if tight:
 			pos = Vector2(11 + (i % 3) * 17, 82 + (i / 3) * 13)
+		if len(Upgrades.order) > 24:
+			pos = Vector2(9 + (i % 4) * 13, 82 + (i / 4) * 13)
 		var icon = Sprite.new()
 		if id == "second" and Globals.player.second_used:
 			icon.modulate = Color(0.45, 0.45, 0.5, 0.7)
@@ -503,20 +555,27 @@ func on_reset():
 	banner_t = 2.4
 
 func on_game_over():
-	var new_best = Globals.submit_score(Globals.score)
+	var new_best = Modes.submit(Globals.score)
+	var ranked = Modes.current == "standard"
 	last_score = Globals.score
 	name_pending = false
-	if Board.player_name != "":
+	if not ranked:
+		Board.refresh()
+	elif Board.player_name != "":
 		Board.submit(last_score)
 	elif last_score > 0:
 		name_pending = true
 	else:
 		Board.refresh()
 	update_rank()
-	over_kills.text = "KILLS  " + str(Globals.score)
-	over_best.text = "NEW BEST!" if new_best else "BEST  " + str(Globals.best)
-	over_best.color = Globals.GOLD if new_best else MUTED
+	over_kills.text = ("BOSSES  " if Modes.current == "rush" else "KILLS  ") + str(Globals.score)
+	over_best.text = "NEW BEST!" if new_best else "BEST  " + str(Modes.best())
+	if not ranked:
+		over_best.text = Modes.get_def(Modes.LIST, Modes.current)["name"] + "  -  " + over_best.text
+	over_best.color = Globals.GOLD if new_best else MUTED.linear_interpolate(Globals.CREAM, 0.5)
 	var parts = [Records.clock(Records.run["seconds"]), "%d NEAR MISSES" % Records.run["grazes"], "BEST RETURN X%d" % Records.run["best_return"]]
+	if Records.run["contracts"] > 0:
+		parts.append("%d PAID" % Records.run["contracts"])
 	over_run.text = PoolStringArray(parts).join("  -  ")
 	over_t = 0.0
 	close_picker()
@@ -614,6 +673,10 @@ func on_board_changed():
 	update_rank()
 
 func update_rank():
+	if Modes.current != "standard":
+		over_rank.text = "ONLY STANDARD RUNS GO ON THE LEADERBOARD"
+		over_rank.color = MUTED.linear_interpolate(Globals.CREAM, 0.5)
+		return
 	if Board.player_name == "":
 		over_rank.text = "SET A NAME TO JOIN THE BOARD" if last_score > 0 else ""
 		return
@@ -694,6 +757,7 @@ func name_input(event):
 # ---------------------------------------------------------------- upgrade picker
 func on_upgrade_offer():
 	choices = Upgrades.roll(3)
+	picker_hint.text = "TAP A CARD" if touch.used else "A / D TO CHOOSE  -  SPACE TO CONFIRM  -  OR PRESS 1 2 3"
 	if len(choices) == 0:
 		return
 	for c in cards:
@@ -757,6 +821,10 @@ func _input(event):
 		locker.handle(event)
 		get_tree().set_input_as_handled()
 		return
+	if setup.open:
+		setup.handle(event)
+		get_tree().set_input_as_handled()
+		return
 	if menu.open:
 		menu.handle(event)
 		get_tree().set_input_as_handled()
@@ -770,6 +838,9 @@ func _input(event):
 		return
 	if tut and not picker_open and event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_L:
 		locker.show_locker()
+		return
+	if tut and not picker_open and event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_M:
+		setup.show_setup()
 		return
 	if tut and not picker_open and event is InputEventMouseButton and event.pressed and event.button_index == BUTTON_LEFT:
 		title_tap(event.position)
@@ -802,13 +873,13 @@ func _input(event):
 
 # Clicks and taps on the title screen.
 func title_tap(at):
-	if Rect2(110, 188, 164, 13).has_point(at):
+	if Rect2(80, 178, 224, 11).has_point(at):
+		setup.show_setup()
+	elif Rect2(110, 190, 164, 11).has_point(at):
 		open_namer("", false)
 	elif Rect2(120, 201, 60, 14).has_point(at):
 		menu.show_menu(false)
 	elif Rect2(180, 201, 94, 14).has_point(at):
 		locker.show_locker()
 	else:
-		tut = false
-		Sfx.play("ui_select")
-		Signals.emit_signal("reset")
+		start_run()

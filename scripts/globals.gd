@@ -31,6 +31,7 @@ var tags = 0
 var hitstop = 0.0
 var wind = Vector2.ZERO
 var slow_factor = 1.0
+var leak = {} # the lab's time leak: {"c", "r", "k"}, where everything moves k times as fast
 
 # Engine.time_scale as it was when this frame's delta was measured.
 var frame_scale = 1.0
@@ -63,10 +64,21 @@ func set_env(i):
 	cover = env["cover"]
 	Signals.emit_signal("env_changed")
 
+# How far along the run is, for anything that gets harder. A boss rush counts bosses, not kills.
+func heat():
+	return 14 + score * 9 if Modes.current == "rush" else score
+
+# Speed left to something standing at pos.
+func drag(pos):
+	return leak["k"] if leak.size() > 0 and pos.distance_to(leak["c"]) < leak["r"] else 1.0
+
 func next_env():
 	var forced = OS.get_environment("SH_ENV")
 	if OS.is_debug_build() and forced != "":
 		set_env(int(forced) % len(Environments.LIST))
+		return
+	if Modes.fixed_env() >= 0:
+		set_env(Modes.fixed_env())
 		return
 	var i = rng.randi() % len(Environments.LIST)
 	if i == env_index:

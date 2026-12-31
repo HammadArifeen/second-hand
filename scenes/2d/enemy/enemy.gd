@@ -1,10 +1,10 @@
 extends Area2D
 
 const Rig = preload("res://scripts/rig.gd")
-const KIND_NAMES = ["guard", "shotgunner", "sniper", "drone", "shield", "bomber", "runner", "medic", "boss", "thief", "magician"]
-const BOSS_RIGS = ["boss", "boss_clock", "boss_demo", "boss_warden"]
-const BOSS_COLORS = [Color("5b2a86"), Color("6b4326"), Color("ff8a2a"), Color("26386b")]
-const KIND_COLORS = [Color("e0343c"), Color("4a4f60"), Color("f6efdc"), Color("ff9a2e"), Color("2f5fb0"), Color("6b7a3a"), Color("f2c230"), Color("f4f6fb"), Color("5b2a86"), Color("2b2f3a"), Color("3b3f9c")]
+const KIND_NAMES = ["guard", "shotgunner", "sniper", "drone", "shield", "bomber", "runner", "medic", "boss", "thief", "magician", "agent", "engineer", "sentry"]
+const BOSS_RIGS = ["boss", "boss_clock", "boss_demo", "boss_warden", "boss_dealer", "boss_double"]
+const BOSS_COLORS = [Color("5b2a86"), Color("6b4326"), Color("ff8a2a"), Color("26386b"), Color("2f9a5c"), Color("f4f6fb")]
+const KIND_COLORS = [Color("e0343c"), Color("4a4f60"), Color("f6efdc"), Color("ff9a2e"), Color("2f5fb0"), Color("6b7a3a"), Color("f2c230"), Color("f4f6fb"), Color("5b2a86"), Color("2b2f3a"), Color("3b3f9c"), Color("2a556e"), Color("f2b83a"), Color("565c6e")]
 
 export (Resource) var data setget set_data
 
@@ -39,6 +39,13 @@ var carrying = false
 var carry_t = 0.0
 var blink_t = 3.0 # until a magician's next vanishing act
 var gone = 0.0
+var frozen = 0.0 # seconds left of a deep freeze
+var chill = 0.0 # seconds left of being slowed
+var build_t = 2.0 # until an engineer puts up the next sentry
+var sentries = []
+const CHILL_PACE = 0.5
+const AGENT_SPEED = 52.0
+const MIRROR_SPEED = 74.0
 
 func _ready():
 	self.data = data
@@ -73,6 +80,20 @@ func _process(delta):
 	if not data:
 		return
 	
+	# time agents answer to their own clock
+	var hunting = not dead and data.kind == Enums.KINDS.agent and stalled()
+	if hunting:
+		delta = Globals.real(delta)
+	if not dead:
+		chill = max(0.0, chill - delta)
+		$Turret.pace = CHILL_PACE if chill > 0.0 else 1.0
+		if frozen > 0.0:
+			frozen -= delta
+			$Turret.hold(frozen > 0.0)
+			animate(delta, true)
+			update()
+			return
+	
 	if dead:
 		speed = 0
 	elif state == STATES.attack:
@@ -82,6 +103,10 @@ func _process(delta):
 			speed = 0
 		elif data.ai == Enums.ENEMY_AI.bounce:
 			dir_bounce()
+		elif hunting:
+			hunt(delta)
+		elif data.boss and data.boss_type == 5:
+			mirror()
 		elif data.ai == Enums.ENEMY_AI.patrol:
 			patrol(delta)
 		elif data.ai == Enums.ENEMY_AI.chase:
@@ -96,7 +121,10 @@ func _process(delta):
 		if speed <= 0:
 			self.state = STATES.attack
 	
-	self.position += dir * speed * delta * Globals.slow_factor
+	var pace = Globals.slow_factor * Globals.drag(global_position) * (CHILL_PACE if chill > 0.0 else 1.0)
+	self.position += dir * speed * delta * pace
+	if data.kind == Enums.KINDS.engineer and not dead:
+		engineer(delta)
 	if data.kind == Enums.KINDS.medic and not dead:
 		medic(delta)
 	if data.kind == Enums.KINDS.magician and not dead:
@@ -107,7 +135,9 @@ func _process(delta):
 	var res = Globals.push_out(self.position, 9.0)
 	if res["hit"]:
 		self.position = res["pos"]
-		if data.ai == Enums.ENEMY_AI.patrol and state == STATES.attack:
+		if hunting or (data.boss and data.boss_type == 5):
+			slide_round(res["normal"], delta)
+		elif data.ai == Enums.ENEMY_AI.patrol and state == STATES.attack:
 			pick_waypoint()
 		elif data.ai == Enums.ENEMY_AI.chase and state == STATES.attack:
 			slide_round(res["normal"], delta)
@@ -128,7 +158,7 @@ func slide_round(normal, delta):
 	var along = normal.tangent()
 	if slide == 0.0:
 		slide = 1.0 if along.dot(goal - global_position) >= 0.0 else - 1.0
-	self.position += along * slide * speed * delta * Globals.slow_factor
+	self.position += along * slide * speed * delta * Globals.slow_factor * Globals.drag(global_position)
 
 # Keeps enemies from standing inside each other.
 func spread_out(delta):
@@ -139,6 +169,75 @@ func spread_out(delta):
 		var d = away.length()
 		if d < 15.0 and d > 0.01:
 			self.position += away / d * (15.0 - d) * min(1.0, delta * 5.0)
+
+func stalled():
+	var p = Globals.player
+	return p and is_instance_valid(p) and not p.dead and p.state == p.STATES.slowdown
+
+# While time is stalled a time agent walks on as normal. If it reaches the player, the stall is over.
+func hunt(delta):
+	melee_cd = max(0.0, melee_cd - delta)
+	var p = Globals.player
+	goal = p.global_position
+	var to = goal - global_position
+	dir = to.normalized()
+	speed = AGENT_SPEED
+	if to.length() < 12.0 and melee_cd <= 0.0:
+		melee_cd = 1.0
+		p.release = true
+		rig.shoot()
+		knock( - dir, 1.0)
+		Signals.emit_signal("popup", "STALL CUT SHORT", p.global_position, Globals.RED)
+		Sfx.play_at("steal", global_position, 0.8)
+
+# The Double stands wherever the player would be in a mirror.
+func mirror():
+	goal = Globals.world_rect.position + Globals.world_rect.end - Globals.player_gpos
+	var to = goal - position
+	dir = to.normalized()
+	speed = MIRROR_SPEED if to.length() > 3.0 else 0.0
+
+# Engineers keep up to two sentries running. Without their engineer the sentries blow up.
+func engineer(delta):
+	build_t -= delta * (CHILL_PACE if chill > 0.0 else 1.0)
+	if build_t > 0.0:
+		return
+	build_t = 5.5
+	for s in sentries.duplicate():
+		if not is_instance_valid(s) or s.dead:
+			sentries.erase(s)
+	if len(sentries) >= 2:
+		return
+	var sentry_data = EnemyData.new()
+	sentry_data.roll(Enums.KINDS.sentry)
+	sentry_data.summoned = true
+	var sentry = load("res://scenes/2d/enemy/enemy.tscn").instance()
+	sentry.data = sentry_data
+	sentries.append(sentry)
+	var at = Globals.push_out(global_position + $Turret.dir * 17.0, 9.0)["pos"]
+	at.x = clamp(at.x, bounds.position.x, bounds.end.x)
+	at.y = clamp(at.y, bounds.position.y, bounds.end.y)
+	Signals.emit_signal("spawn", sentry, at)
+	rig.shoot()
+	Sfx.play_at("build", global_position, 1.0, 0.05)
+	Fx.puff(at, Color("ffe27a"), 12, 0.15)
+
+# How much harder a returned shot hits this one.
+func hurt_mult():
+	var k = 1.0
+	if data.elite or data.boss:
+		k += 0.4 * Upgrades.level("hunter")
+	if chill > 0.0 and Upgrades.level("zero") > 0:
+		k *= 1.5
+	return k
+
+# Bosses shrug a freeze off and are only slowed.
+func freeze(seconds):
+	if data.boss:
+		chill = max(chill, seconds)
+	else:
+		frozen = seconds
+	Fx.puff(global_position, Color("9fe4ff"), 14, 0.2)
 
 func chase(delta):
 	melee_cd = max(0.0, melee_cd - delta)
@@ -284,7 +383,7 @@ func pick_waypoint():
 			return
 	waypoint = Globals.get_random_world_pos(Vector2(16, 16))
 
-func animate(delta):
+func animate(delta, still = false):
 	if not rig:
 		return
 	appear = min(1.0, appear + delta * 5.0)
@@ -293,14 +392,17 @@ func animate(delta):
 	var grow = 1.0 + 0.35 * sin(appear * PI) if appear < 1.0 else 1.0
 	rig.size = ease(appear, 0.5) * grow * (0.5 + 0.5 * fade) * (1.0 - gone)
 	rig.alpha = fade
-	rig.moving = speed > 1.0 and not dead
+	rig.moving = speed > 1.0 and not dead and not still
 	rig.lean_x = dir.x if speed > 1.0 else 0.0
 	if not dead:
 		rig.aim = dir if data.no_gun else $Turret.dir
 	else:
 		rig.rotation += delta * 9.0
-	rig.flash = 1.0 if dead else hit_flash
-	rig.tick(delta)
+	rig.flash = 1.0 if dead else max(hit_flash, 0.4 if still else 0.0)
+	rig.tick(0.0 if still else delta)
+	# set after tick, which only touches the alpha
+	var cold = Color(0.75, 0.95, 1.2) if still else (Color(0.72, 0.9, 1.15) if chill > 0.0 else Color(1, 1, 1))
+	rig.modulate = Color(cold.r, cold.g, cold.b, rig.modulate.a)
 
 func _draw():
 	if dead or not data:
@@ -313,6 +415,15 @@ func _draw():
 		draw_circle(c, 4.0, Globals.CYAN)
 		draw_line(c, c + Vector2(0, - 2.8), Globals.INK, 1.0)
 		draw_line(c, c + Vector2(2.0, 0.6), Globals.INK, 1.0)
+	if data.kind == Enums.KINDS.agent and stalled():
+		# a ring that shows he is still moving
+		draw_arc(Vector2(0, 2), 12.0, 0, TAU, 28, Color(1, 0.35, 0.3, 0.8), 1.2, true)
+	if frozen > 0.0:
+		draw_rect(Rect2( - 9, - 13, 18, 24), Color(0.6, 0.9, 1.0, 0.35))
+		draw_rect(Rect2( - 9, - 13, 18, 24), Color(0.85, 0.97, 1.0, 0.8), false, 1.0)
+	for s in sentries:
+		if is_instance_valid(s) and not s.dead and s.is_inside_tree():
+			draw_line(Vector2(0, 2), s.global_position - global_position, Color(1, 0.85, 0.35, 0.35), 1.0, true)
 	if heal_show > 0.0 and heal_to and is_instance_valid(heal_to):
 		draw_line(Vector2(0, 2), heal_to.global_position - global_position, Color(0.25, 0.84, 0.48, heal_show * 2.0), 2.4, true)
 	if prog < 1.0 and not data.boss: # the boss has its own bar in the HUD
@@ -387,6 +498,9 @@ func die(loud = true):
 			Fx.chunks(global_position, color, 9, 230, 1.2)
 			Fx.chunks(global_position, Globals.CREAM, 5, 170, 0.8)
 			Fx.splat(global_position, color, 2.2 if data.boss else 1.0)
+			for s in sentries:
+				if is_instance_valid(s) and not s.dead and s.is_inside_tree():
+					s.hp -= s.hp
 			if data.elite or carrying:
 				Signals.emit_signal("drop", global_position, "random")
 			if data.boss:
@@ -399,8 +513,9 @@ func die(loud = true):
 				Signals.emit_signal("boss_killed", global_position)
 			if loot > 0.0 and is_instance_valid(Globals.player):
 				Globals.player.time = min(Globals.player.time + loot, Globals.player.max_time)
-			Signals.emit_signal("enemy_killed")
-			Signals.emit_signal("defeated", data)
+			if not data.summoned:
+				Signals.emit_signal("enemy_killed")
+				Signals.emit_signal("defeated", data)
 		
 		$Tween.stop_all()
 		$Tween.interpolate_property(self, "fade", 1.0, 0.0, 0.3, Tween.TRANS_QUAD, Tween.EASE_IN)

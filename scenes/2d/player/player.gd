@@ -17,8 +17,19 @@ var tag_r = BASE_TAG_R
 var base_tag_r = BASE_TAG_R
 var rush_t = 0.0
 var magnet_t = 0.0
+var double_t = 0.0 # every return fires twice
+var most = {"rush": 1.0, "magnet": 1.0, "double": 1.0} # how long each lasted when picked up
 const RUSH_TIME = 8.0
 const MAGNET_TIME = 10.0
+const DOUBLE_TIME = 12.0
+const FREEZE_TIME = 4.0
+var trail = [] # where the player has been, a point every tenth of a second, newest first
+var trail_t = 0.0
+var walking = false
+var echoes = [] # shots Echo will repeat: [position, direction, sender]
+var echo_t = 0.0
+const ECHO_TIME = 0.45
+const STOPWATCH_MIN = 0.34 # charge the stopwatch needs before it can start
 var max_hp = 3
 
 enum STATES{dodge, slowdown, ghost}
@@ -72,6 +83,7 @@ func _ready():
 	Globals.player = self
 	Signals.connect("reset", self, "on_reset")
 	Signals.connect("upgrade_picked", self, "on_upgrade")
+	Signals.connect("enemy_killed", self, "on_kill")
 	build()
 
 func build():
@@ -110,6 +122,7 @@ func build():
 
 func dress():
 	rig.set_hat("hat_" + Records.hat, Records.HATS[Records.hat])
+	rig.item.texture = load("res://assets/gfx/p_" + Modes.get_def(Modes.WATCHES, Modes.watch)["icon"] + ".png")
 
 func get_bar_prog():
 	return time / max_time
@@ -122,11 +135,33 @@ func apply_upgrades():
 		slow_stretch *= 0.75
 	if Upgrades.level("greed") > 0:
 		max_time *= 1.15
+	if Modes.watch == "hour":
+		max_time *= 1.25
+		slow_stretch *= 1.4
+	elif Modes.watch == "alarm":
+		slow_stretch *= 0.65
+	if Modes.current == "oneshot":
+		max_time *= 0.75
+	if Modes.is_on("double"):
+		max_time *= 0.7
 	base_tag_r = BASE_TAG_R * (1.0 + 0.35 * Upgrades.level("wide"))
 	var move = 1.0 + 0.12 * Upgrades.level("speed")
 	speed = BASE_SPEED * move
 	dash_speed = BASE_DASH_SPEED * move
 	max_hp = max(1, 3 + Upgrades.level("life") - Upgrades.level("glass"))
+	if Modes.current == "oneshot":
+		max_hp = 1
+
+# Deep Pockets makes everything that runs on a timer last longer.
+func lasting():
+	return 1.0 + 0.5 * Upgrades.level("pockets")
+
+# The stopwatch waits for the player instead of going off by itself.
+func by_hand():
+	return Modes.watch == "stop"
+
+func ready_to_stall():
+	return by_hand() and state == STATES.dodge and time >= max_time * STOPWATCH_MIN
 
 func on_upgrade(id):
 	apply_upgrades()
@@ -142,15 +177,16 @@ func _process(delta):
 	var rdelta = Globals.real(delta)
 	rush_t = max(0.0, rush_t - rdelta)
 	magnet_t = max(0.0, magnet_t - rdelta)
+	double_t = max(0.0, double_t - rdelta)
 	slip_t = max(0.0, slip_t - rdelta)
 	tag_r = base_tag_r * (1.8 if magnet_t > 0.0 else 1.0)
 	update()
 	
 	if not dead:
-		if self.state == STATES.dodge and $GhostBuffer.is_stopped() and max_time - time < $GhostBuffer.wait_time:
+		if self.state == STATES.dodge and not by_hand() and $GhostBuffer.is_stopped() and max_time - time < $GhostBuffer.wait_time:
 			$GhostBuffer.start()
 		
-		if self.state != STATES.slowdown and time >= max_time:
+		if (self.state != STATES.slowdown and not by_hand() and time >= max_time) or (release and ready_to_stall()):
 			self.state = STATES.slowdown
 			Globals.tags = 0
 			Sfx.play("slow_start")
@@ -159,6 +195,8 @@ func _process(delta):
 			Signals.emit_signal("slowdown_started")
 			Fx.ring(global_position, Globals.CYAN, 6, 150, 0.09)
 		elif self.state == STATES.slowdown and (time == 0.0 or release):
+			echoes = []
+			echo_t = ECHO_TIME
 			time *= RELEASE_KEEP
 			self.state = STATES.dodge
 			rig.pop( - 0.3)
@@ -177,10 +215,13 @@ func _process(delta):
 			# a stall always lasts BASE_CHARGE_TIME * slow_stretch real seconds, however fast the watch winds
 			time -= delta / dash_slowdown / slow_stretch * max_time / BASE_CHARGE_TIME
 		else:
-			time += delta
-			count_in()
+			time += delta * winding()
+			if not by_hand():
+				count_in()
 		time = clamp(time, 0, max_time)
 		heartbeat(rdelta)
+		repeat_shots(delta)
+		keep_trail(rdelta)
 		
 		if Upgrades.level("shield") > 0 and not shield_ready:
 			shield_timer -= delta
@@ -200,9 +241,10 @@ func _process(delta):
 	for key in key_to_dir:
 		dir += key_to_dir[key] * Input.get_action_strength(key)
 	dir = dir.limit_length(1.0)
+	walking = dir.length() > 0.2
 	
 	if not dead or $DieTimer.is_stopped():
-		self.position += dir * (dash_speed if state == STATES.slowdown else speed) * rdelta * (1.35 if rush_t > 0.0 else 1.0) * (1.3 if slip_t > 0.0 else 1.0) * Globals.slow_factor
+		self.position += dir * (dash_speed if state == STATES.slowdown else speed) * rdelta * (1.35 if rush_t > 0.0 else 1.0) * (1.3 if slip_t > 0.0 else 1.0) * Globals.slow_factor * Globals.drag(global_position)
 	self.position.x = clamp(self.position.x, bounds.position.x, bounds.end.x)
 	self.position.y = clamp(self.position.y, bounds.position.y, bounds.end.y)
 	self.position = Globals.push_out(self.position, 5.0)["pos"]
@@ -229,8 +271,55 @@ func _physics_process(_delta):
 				area.send_back()
 
 func _unhandled_input(event):
-	if state == STATES.slowdown and not dead and event.is_action_pressed("release"):
+	if not dead and event.is_action_pressed("release"):
+		press()
+
+# Space, a gamepad button or a second finger: lets time go early, or starts the stopwatch.
+func press():
+	if state == STATES.slowdown or ready_to_stall():
 		release = true
+
+func winding():
+	if Modes.watch == "step":
+		return 1.6 if walking else 0.2
+	return 1.0
+
+func keep_trail(rdelta):
+	trail_t -= rdelta
+	if trail_t <= 0.0:
+		trail_t = 0.1
+		trail.push_front(global_position)
+		if len(trail) > 30:
+			trail.pop_back()
+
+# Bullets report here as they leave, in case Echo wants to repeat them.
+func remember(gpos, shot_dir, sender):
+	if Upgrades.level("echo") > 0 and len(echoes) < 30:
+		if len(echoes) == 0:
+			echo_t = ECHO_TIME
+		echoes.append([gpos, shot_dir, sender])
+
+func repeat_shots(delta):
+	if len(echoes) == 0 or state == STATES.slowdown:
+		return
+	echo_t -= delta
+	if echo_t > 0.0:
+		return
+	for e in echoes:
+		var shot = load("res://scenes/2d/bullet/bullet.tscn").instance()
+		shot.state = shot.STATES.shot_player
+		shot.is_clone = true
+		shot.echo = true
+		shot.sender = e[2]
+		shot.dir = e[0].direction_to(e[2].global_position) if is_instance_valid(e[2]) else e[1]
+		Signals.emit_signal("spawn", shot, e[0])
+	echoes = []
+	Sfx.play("return", 1.3, 0.0, - 4.0)
+
+# Perpetual Motion.
+func on_kill():
+	if Upgrades.level("perpetual") > 0 and state != STATES.slowdown:
+		time = min(max_time, time + 0.1 * max_time)
 
 # The watch ticks three times just before time stalls.
 func count_in():
@@ -320,7 +409,7 @@ func animate(dir, rdelta):
 	shield_ring.rotation += rdelta
 
 func aftershock():
-	var lvl = Upgrades.level("shock")
+	var lvl = Upgrades.level("shock") + (2 if Modes.watch == "alarm" else 0)
 	if lvl <= 0:
 		return
 	var radius = 56.0 * (1.6 if Upgrades.level("storm") > 0 else 1.0)
@@ -365,16 +454,29 @@ func give(kind):
 		time = max_time
 		Signals.emit_signal("popup", "FULL WIND", global_position, Globals.CYAN_HI)
 	elif kind == "rush":
-		rush_t = RUSH_TIME
+		rush_t = RUSH_TIME * lasting()
+		most["rush"] = rush_t
 		Signals.emit_signal("popup", "RUSH", global_position, Globals.ORANGE)
 	elif kind == "magnet":
-		magnet_t = MAGNET_TIME
+		magnet_t = MAGNET_TIME * lasting()
+		most["magnet"] = magnet_t
 		Signals.emit_signal("popup", "MAGNET", global_position, Color("b98cff"))
 	elif kind == "armor":
 		shield_ready = true
 		Signals.emit_signal("popup", "ARMOR", global_position, Globals.GOLD)
 	elif kind == "recall":
 		recall()
+	elif kind == "double":
+		double_t = DOUBLE_TIME * lasting()
+		most["double"] = double_t
+		Signals.emit_signal("popup", "DOUBLE SHOT", global_position, Color("ff8aa0"))
+	elif kind == "freeze":
+		for enemy in get_tree().get_nodes_in_group("enemy"):
+			if is_instance_valid(enemy) and not enemy.dead:
+				enemy.freeze(FREEZE_TIME * lasting())
+		Sfx.play("freeze")
+		Fx.ring(global_position, Color("9fe4ff"), 8, 170, 0.45)
+		Signals.emit_signal("popup", "DEEP FREEZE", global_position, Color("9fe4ff"))
 
 # Sends back every bullet in the room. During a stall it tags them instead, and they leave with the rest.
 func recall():
@@ -401,9 +503,11 @@ func _draw():
 		var k = 1.0 - float(i) / len(ribbon)
 		draw_line(ribbon[i - 1] - global_position, ribbon[i] - global_position, Color(0.24, 0.94, 0.88, 0.45 * k), 9.0 * k, true)
 	if rush_t > 0.0:
-		draw_arc(Vector2.ZERO, 13.0, - PI / 2, - PI / 2 + TAU * rush_t / RUSH_TIME, 32, Globals.ORANGE, 1.6, true)
+		draw_arc(Vector2.ZERO, 13.0, - PI / 2, - PI / 2 + TAU * rush_t / most["rush"], 32, Globals.ORANGE, 1.6, true)
 	if magnet_t > 0.0:
-		draw_arc(Vector2.ZERO, 15.5, - PI / 2, - PI / 2 + TAU * magnet_t / MAGNET_TIME, 32, Color("b98cff"), 1.6, true)
+		draw_arc(Vector2.ZERO, 15.5, - PI / 2, - PI / 2 + TAU * magnet_t / most["magnet"], 32, Color("b98cff"), 1.6, true)
+	if double_t > 0.0:
+		draw_arc(Vector2.ZERO, 18.0, - PI / 2, - PI / 2 + TAU * double_t / most["double"], 32, Color("ff8aa0"), 1.6, true)
 
 func set_hp(new):
 	new = min(new, max_hp)
@@ -439,6 +543,8 @@ func set_hp(new):
 			Signals.emit_signal("player_hurt")
 			Signals.emit_signal("game_over")
 	elif diff < 0:
+		if Upgrades.level("spite") > 0:
+			spite()
 		Sfx.play("hurt")
 		flash = 1.0
 		rig.hit()
@@ -450,6 +556,15 @@ func set_hp(new):
 		Signals.emit_signal("shake", 3.0)
 		Signals.emit_signal("player_hurt")
 
+func spite():
+	for node in Globals.world.get_children():
+		if node.has_method("hurts_player") and not node.dead and node.hurts_player():
+			node.die()
+	Fx.ring(global_position, Globals.RED, 8, 190, 0.4)
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(enemy) and not enemy.dead:
+			enemy.hp -= 10
+
 func set_state(new):
 	if new == state:
 		return
@@ -459,10 +574,14 @@ func set_state(new):
 
 func on_reset():
 	apply_upgrades()
+	dress()
 	shield_ready = false
 	shield_timer = 0.0
 	rush_t = 0.0
 	magnet_t = 0.0
+	double_t = 0.0
+	trail = []
+	echoes = []
 	slip_t = 0.0
 	second_used = false
 	self.hp = max_hp

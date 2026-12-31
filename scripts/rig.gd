@@ -24,6 +24,11 @@ const DEFS = {
 	"boss_clock": {"body": "body_clock", "h": 15.5, "w": 15.0, "eyes": "eyes_loupe", "eyes_y": - 3.4, "hat": "hat_gear", "hat_y": - 10.0, "hand": "hand", "item": "staff", "reach": 8.0},
 	"boss_demo": {"body": "body_demo", "h": 15.0, "w": 16.6, "eyes": "eyes_goggles", "eyes_y": - 3.2, "hat": "hat_hard", "hat_y": - 8.6, "hand": "glove", "item": "launcher", "reach": 10.0, "grip2": 5.0},
 	"boss_warden": {"body": "body_warden", "h": 16.0, "w": 16.8, "eyes": "eyes_stern", "eyes_y": - 3.4, "hat": "hat_warden", "hat_y": - 9.4, "hand": "glove", "item": "shield", "reach": 11.0},
+	"agent": {"body": "body_agent", "h": 13.0, "w": 11.0, "eyes": "shades", "eyes_y": - 2.8, "hat": "hat_bowler", "hat_y": - 7.8, "hand": "hand", "item": "pistol", "reach": 7.5},
+	"engineer": {"body": "body_engineer", "h": 12.5, "w": 12.0, "eyes": "eyes_goggles", "eyes_y": - 2.7, "hat": "hat_cap", "hat_y": - 7.0, "hand": "glove", "item": "wrench", "reach": 5.5},
+	"sentry": {"body": "body_sentry", "h": 13.0, "w": 11.0, "eyes": "blank", "eyes_y": 0.0, "hat": "blank", "hat_y": 0.0, "hand": "blank", "item": "nub", "reach": 6.5},
+	"boss_dealer": {"body": "body_dealer", "h": 15.5, "w": 14.6, "eyes": "eyes_sly", "eyes_y": - 3.4, "hat": "hat_visor", "hat_y": - 9.6, "hand": "hand", "item": "cards", "reach": 8.0},
+	"boss_double": {"body": "body_double", "h": 12.5, "w": 11.0, "eyes": "eyes_red", "eyes_y": - 2.7, "hat": "hat_double", "hat_y": - 8.0, "hand": "hand", "item": "pistol", "reach": 7.5},
 }
 
 var kind = ""

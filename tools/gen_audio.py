@@ -972,12 +972,16 @@ AMBIENCE = [("office", amb_office), ("rooftop", amb_rooftop), ("garage", amb_gar
 
 
 def build_extras():
+    build_batch(2024, SECOND_SFX, AMBIENCE)
+
+
+def build_batch(seed, sounds, rooms):
     global rng
-    rng = np.random.default_rng(2024)
-    for name, fn in SECOND_SFX:
+    rng = np.random.default_rng(seed)
+    for name, fn in sounds:
         write_wav(os.path.join(SFX_DIR, name + ".wav"), fn())
         print(stats_row(name + ".wav", read_wav(os.path.join(SFX_DIR, name + ".wav"))))
-    for name, fn in AMBIENCE:
+    for name, fn in rooms:
         r = Ring()
         fn(r)
         x = fftfilt(r.x, lo=35, circular=True)
@@ -989,6 +993,84 @@ def build_extras():
                         "-ar", str(SR), "-ac", "1", out], check=True)
         print(stats_row("amb_" + name, np.round(x * 32767).astype("<i2")), " seam %.4f" % abs(x[0] - x[-1]))
         os.remove(tmp)
+
+
+# ---------------------------------------------------------- THIRD ADDITIONS
+# Again on their own random stream: `python tools/gen_audio.py third` rebuilds only these.
+def sfx_build():
+    d = 0.42
+    x = []
+    for t0 in (0.0, 0.12, 0.24):
+        x.append((t0, ping(1150, 0.03, 0.12) + 0.6 * ping(2730, 0.02, 0.12), 0.5))
+        x.append((t0, thump(260, 120, 0.03, 0.1), 0.6))
+    return finalize(rev(mix(d, *x), 0.05, 0.15), d, -4.0, fade_out=0.06)
+
+
+def sfx_deal():
+    d = 0.14
+    x = mix(d, (0, fftfilt(noise(0.09), 2200, 8000) * np.sin(np.pi * tt(0.09) / 0.09) ** 2, 0.8),
+            (0.07, click(0.02, 1500, 6000, 0.003), 0.7))
+    return finalize(x, d, -4.0, fade_out=0.03)
+
+
+def sfx_smash():
+    d = 0.7
+    x = [(0, thump(150, 50, 0.07, 0.3), 1.0), (0, fftfilt(noise(0.3), 1500, 9000) * dec(0.3, 0.05), 0.7)]
+    for _ in range(9):
+        x.append((rng.uniform(0.02, 0.32), ping(rng.uniform(2200, 5200), 0.04, 0.2), rng.uniform(0.1, 0.3)))
+    return finalize(rev(mix(d, *x), 0.08, 0.2), d, -4.0, fade_out=0.15)
+
+
+def sfx_contract():
+    d = 0.5
+    x = [(0, fftfilt(noise(0.1), 1500, 6000) * dec(0.1, 0.03), 0.4), (0.05, thump(190, 90, 0.04, 0.15), 0.8)]
+    x += [(0.08 + i * 0.09, glass(mtof(m), 0.08, 0.28), 0.5) for i, m in enumerate((69, 74))]
+    return finalize(rev(mix(d, *x), 0.08, 0.2), d, -4.0, fade_out=0.1)
+
+
+def sfx_paid():
+    d = 0.7
+    x = [(0, ping(2093, 0.12, 0.5), 0.5), (0.07, ping(2637, 0.16, 0.6), 0.6)]
+    x += [(0.16 + k * 0.045, ping(rng.uniform(3400, 5200), 0.03, 0.12), 0.25) for k in range(7)]
+    return finalize(rev(mix(d, *x), 0.1, 0.25), d, -4.0, fade_out=0.15)
+
+
+def sfx_freeze():
+    d = 0.8
+    x = [(0, np.sin(sweep(2400, 500, 0.5)) * dec(0.5, 0.18), 0.35), (0, fftfilt(noise(0.5), 3000, 9000) * dec(0.5, 0.12), 0.4)]
+    x += [(i * 0.05, glass(mtof(m), 0.1, 0.35), 0.35) for i, m in enumerate((93, 90, 86, 81))]
+    return finalize(rev(mix(d, *x), 0.14, 0.3), d, -4.0, fade_out=0.2)
+
+
+THIRD_SFX = [("build", sfx_build), ("deal", sfx_deal), ("smash", sfx_smash), ("contract", sfx_contract),
+             ("paid", sfx_paid), ("freeze", sfx_freeze)]
+
+
+def amb_lab(r):
+    r.bed(70, 320, 0.12, 0.3, 2)
+    r.hum(90, 0.06)
+    r.hum(181, 0.02)
+    for t0 in when(26, 0.9):
+        r.add(np.sin(sweep(rng.uniform(260, 420), rng.uniform(600, 900), 0.07)) * swell(0.07), t0, 0.09)
+    for t0 in (2.0, 2.2, 7.4):
+        r.add(ping(1760, 0.05, 0.15), t0, 0.05)
+
+
+def amb_theatre(r):
+    r.bed(120, 600, 0.09, 0.3, 1)
+    for t0 in when(18, 0.9):
+        r.add(voice(rng.uniform(100, 220), rng.uniform(0.15, 0.4)), t0, 0.03)
+    for i, m in enumerate((62, 69, 65, 74, 72, 69, 65, 62)):   # someone warming up at the piano
+        r.add(rev(ping(mtof(m), 0.3, 0.9) + 0.3 * ping(mtof(m + 12), 0.15, 0.9), 0.3, 0.5, 200, 2200), 1.5 + i * 0.62, 0.05)
+    for t0 in (8.2, 8.6):
+        r.add(fftfilt(noise(0.2), 300, 1400) * swell(0.2), t0, 0.08)
+
+
+THIRD_AMB = [("lab", amb_lab), ("theatre", amb_theatre)]
+
+
+def build_third():
+    build_batch(4096, THIRD_SFX, THIRD_AMB)
 
 
 # ----------------------------------------------------------------- driver
@@ -1057,7 +1139,13 @@ def main():
         print("   ^^^ OGG LENGTH MISMATCH")
     print("ALL OK" if ok else "PROBLEMS FOUND")
     build_extras()
+    build_third()
 
 
 if __name__ == "__main__":
-    build_extras() if "extras" in sys.argv else main()
+    if "third" in sys.argv:
+        build_third()
+    elif "extras" in sys.argv:
+        build_extras()
+    else:
+        main()

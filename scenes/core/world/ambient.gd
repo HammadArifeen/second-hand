@@ -519,3 +519,79 @@ func o_tower():
 		var x = 66.0 + fposmod(rnd[i] * 250.0 + t * 3.0, 250.0)
 		var y = 18.0 + fposmod(rnd[i + 12] * 220.0 + t * (4.0 + rnd[i + 24] * 5.0), 220.0)
 		over.draw_circle(Vector2(x, y), 0.8, Color(0.9, 0.95, 1.0, 0.3))
+
+# ---------------------------------------------------------------- laboratory
+func g_lab():
+	# bubbles rising in the specimen tanks
+	for x in [105.0, 279.0]:
+		for i in range(4):
+			var p = fposmod(t * 0.5 + rnd[i] + x, 1.0)
+			draw_circle(Vector2(x + sin(t * 2.0 + i * 2.0) * 4.0, 61.0 - p * 10.0), 0.7 + rnd[i + 4], Color(1, 1, 1, 0.6 * (1.0 - p)))
+	# the time machine idling
+	var c = Vector2(192, 136)
+	for i in range(8):
+		var d = Vector2.RIGHT.rotated(t * 0.8 + i * TAU / 8.0)
+		draw_line(c + d * 12.0, c + d * 25.0, Color(0.45, 0.9, 1.0, 0.25 + 0.25 * sin(t * 3.0 + i)), 1.4, true)
+	draw_arc(c, 8.0 + sin(t * 2.0) * 1.5, 0, TAU, 32, Color(0.6, 0.95, 1.0, 0.7), 1.2, true)
+	var lit = int(t * 6.0) % 12
+	for i in range(12):
+		if i == lit or i == (lit + 6) % 12:
+			draw_circle(c + Vector2.RIGHT.rotated(i * TAU / 12.0) * 32.8, 1.6, Color("6fe0f0"))
+	# pulses running along the cables
+	for side in [ - 1, 1]:
+		var k = loop(60.0, 154.0)
+		var at = Vector2(192 + side * min(k, 52.0), 136)
+		if k > 52.0:
+			at = Vector2(192 + side * 52.0, 136 - min(k - 52.0, 76.0))
+		if k > 128.0:
+			at = Vector2(192 + side * (52.0 + k - 128.0), 60)
+		if k > 36.0:
+			draw_circle(at, 1.5, Color(0.6, 0.97, 1.0, 0.9))
+	# graphs on the computer bank
+	for i in range(3):
+		var from = Vector2(165.5 + i * 20.0, 30)
+		for k in range(6):
+			var next = Vector2(165.5 + i * 20.0 + (k + 1) * 2.1, 30 + sin(t * 5.0 + k * 1.3 + i * 2.0) * 2.4)
+			draw_line(from, next, Color(0.05, 0.2, 0.25, 0.8), 0.7, true)
+			from = next
+	# server lights in the side rooms
+	for i in range(32):
+		var x0 = SIDES[i % 2]
+		var on = sin(t * (2.0 + rnd[i] * 6.0) + rnd[i] * 20.0) > 0.0
+		draw_circle(Vector2(x0 + 15 + rnd[i] * 6.0, 16.0 + (i / 8) * 62.0 + (i / 2 % 4) * 11.0), 0.9, Color(0.3, 0.8, 0.5, 0.8) if on else Color(0.15, 0.25, 0.3, 0.8))
+
+func o_lab():
+	over.draw_circle(Vector2(192, 136), 48.0 + sin(t * 2.0) * 3.0, Color(0.4, 0.9, 1.0, 0.035))
+
+# ---------------------------------------------------------------- theatre
+func g_theatre():
+	# footlights take turns glowing
+	for i in range(16):
+		var k = 0.5 + 0.5 * sin(t * 3.0 - i * 0.7)
+		draw_circle(Vector2(72 + i * 16, 236.6), 3.4, Color(1, 0.9, 0.55, 0.35 * k))
+	# windows of the painted castle
+	for x in [248.0, 282.0]:
+		if fmod(t + x, 4.0) < 0.3:
+			draw_rect(Rect2(x - 2, 52, 4, 6), Color("8d93b8"))
+	# notes drifting off the piano
+	for i in range(3):
+		var p = fposmod(t * 0.3 + i * 0.33, 1.0)
+		var at = Vector2(118 + i * 8.0 + sin(t * 2.0 + i) * 3.0, 42.0 - p * 18.0)
+		var c = Color(0.1, 0.08, 0.14, 0.8 * (1.0 - p))
+		draw_circle(at, 1.5, c)
+		draw_line(at + Vector2(1.3, 0), at + Vector2(1.3, - 5), c, 0.8, true)
+	# the audience, some of them clapping
+	for i in range(34):
+		var x0 = SIDES[i % 2]
+		var seat = Vector2(x0 + 11 + (i / 2 % 3) * 19, 9.0 + (i / 6) * 29.0 + (14.5 if i / 6 > 4 else 0.0))
+		if rnd[i] < 0.3:
+			continue
+		person(seat, PARTY[i % 4], 9.0 if rnd[i] > 0.75 else 1.5, i * 1.3, 0.38)
+
+func o_theatre():
+	# two follow spots crossing the stage
+	for i in range(2):
+		var a = t * 0.4 + i * PI
+		var p = Vector2(192 + cos(a) * 78.0, 130 + sin(a * 1.7) * 56.0)
+		over.draw_circle(p, 27.0, Color(1, 0.96, 0.75, 0.05))
+		over.draw_circle(p, 20.0, Color(1, 0.96, 0.75, 0.06))

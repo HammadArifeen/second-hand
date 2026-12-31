@@ -12,4 +12,6 @@ const LIST = [
 	{"key": "docks", "title": "THE DOCKS", "texture": "res://assets/env/docks.png", "accent": Color("7fd8ff"), "cover": [Rect2(84, 30, 70, 28), Rect2(230, 40, 28, 70), Rect2(96, 150, 28, 62), Rect2(220, 170, 70, 28), Rect2(184, 100, 18, 18)]},
 	{"key": "museum", "title": "THE MUSEUM", "texture": "res://assets/env/museum.png", "accent": Color("ffcf4a"), "cover": [Rect2(90, 48, 44, 26), Rect2(250, 48, 44, 26), Rect2(150, 112, 84, 30), Rect2(98, 176, 24, 28), Rect2(262, 176, 24, 28)]},
 	{"key": "tower", "title": "THE CLOCK TOWER", "texture": "res://assets/env/tower.png", "accent": Color("ffe27a"), "cover": [Rect2(82, 28, 42, 38), Rect2(260, 28, 42, 38), Rect2(174, 24, 36, 24), Rect2(90, 176, 22, 40), Rect2(272, 176, 22, 40)]},
+	{"key": "lab", "title": "THE LAB", "texture": "res://assets/env/lab.png", "accent": Color("6fe0f0"), "cover": [Rect2(92, 44, 26, 34), Rect2(266, 44, 26, 34), Rect2(160, 22, 64, 22), Rect2(84, 178, 62, 24), Rect2(238, 178, 62, 24)]},
+	{"key": "theatre", "title": "THE THEATRE", "texture": "res://assets/env/theatre.png", "accent": Color("ff7a8a"), "cover": [Rect2(88, 40, 56, 34), Rect2(236, 42, 58, 30), Rect2(86, 160, 28, 28), Rect2(270, 160, 28, 28), Rect2(170, 184, 44, 22)]},
 ]

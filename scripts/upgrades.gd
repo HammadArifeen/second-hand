@@ -19,15 +19,23 @@ const DEFS = [
 	{"id": "shave", "name": "CLOSE SHAVE", "desc": "NEAR MISSES WIND\nTHE WATCH FASTER", "max": 2},
 	{"id": "borrowed", "name": "BORROWED TIME", "desc": "EACH TAG MAKES\nTHE STALL LONGER", "max": 2},
 	{"id": "cold", "name": "COLD SNAP", "desc": "ENEMY BULLETS\nFLY 10% SLOWER", "max": 3},
+	{"id": "gravity", "name": "GRAVITY WELL", "desc": "STALLED BULLETS\nDRIFT TOWARD YOU", "max": 2},
+	{"id": "frost", "name": "FROSTBITE", "desc": "RETURNED SHOTS SLOW\nWHOEVER THEY HIT", "max": 2},
+	{"id": "spite", "name": "SPITE", "desc": "LOSING A LIFE CLEARS\nTHE ROOM OF BULLETS", "max": 1},
+	{"id": "pockets", "name": "DEEP POCKETS", "desc": "PICKUPS LAST\n50% LONGER", "max": 2},
+	{"id": "hunter", "name": "BOUNTY HUNTER", "desc": "ELITES AND BOSSES\nTAKE 40% MORE", "max": 2},
 	{"id": "glass", "name": "GLASS CANNON", "desc": "RETURNS HIT TWICE\nAS HARD. -1 MAX LIFE", "max": 1, "rare": true},
 	{"id": "greed", "name": "GREED", "desc": "PICKUPS TWICE AS OFTEN\nWATCH 15% SLOWER", "max": 1, "rare": true},
 	{"id": "overclock", "name": "OVERCLOCK", "desc": "WATCH 40% FASTER\nSTALL 25% SHORTER", "max": 1, "rare": true},
 	{"id": "vampire", "name": "LEECH", "desc": "EVERY 12TH KILL\nHEALS ONE LIFE", "max": 1, "rare": true},
 	{"id": "second", "name": "SECOND WIND", "desc": "SURVIVE ONE FATAL HIT\nWITH A FULL WATCH", "max": 1, "rare": true},
+	{"id": "echo", "name": "ECHO", "desc": "EVERY RETURN FIRES\nAGAIN AT HALF POWER", "max": 1, "rare": true},
 	{"id": "swarm", "name": "SWARM", "desc": "+1 RETURN SHOT\nSTRONGER HOMING", "max": 1, "synergy": ["split", "homing"]},
 	{"id": "storm", "name": "STORM", "desc": "BIGGER AFTERSHOCK\nTHAT EATS BULLETS", "max": 1, "synergy": ["shock", "wide"]},
 	{"id": "pinball", "name": "PINBALL", "desc": "+2 BOUNCES, AND EACH\nONE HITS HARDER", "max": 1, "synergy": ["ricochet", "pierce"]},
 	{"id": "slipstream", "name": "SLIPSTREAM", "desc": "NEAR MISSES GIVE\nA BURST OF SPEED", "max": 1, "synergy": ["shave", "speed"]},
+	{"id": "perpetual", "name": "PERPETUAL MOTION", "desc": "EVERY KILL\nWINDS THE WATCH", "max": 1, "synergy": ["quick", "borrowed"]},
+	{"id": "zero", "name": "ABSOLUTE ZERO", "desc": "SLOWED ENEMIES\nTAKE 50% MORE", "max": 1, "synergy": ["cold", "frost"]},
 ]
 
 var levels = {}
@@ -67,7 +75,7 @@ func roll(count):
 	var pool = []
 	var rares = []
 	for d in DEFS:
-		if d.has("synergy") or level(d["id"]) >= d["max"]:
+		if d.has("synergy") or level(d["id"]) >= d["max"] or Modes.bans(d["id"]):
 			continue
 		if d.get("rare", false):
 			rares.append(d)
@@ -75,11 +83,10 @@ func roll(count):
 			pool.append(d)
 	var picks = []
 	while len(picks) < count and len(pool) + len(rares) > 0:
-		var want_rare = (force_rare and len(picks) == 0) or (Globals.score >= 20 and Globals.rng.randf() < 0.18)
+		var want_rare = (force_rare and len(picks) == 0) or (Globals.heat() >= 20 and Modes.deck.randf() < 0.18)
 		var from = rares if (want_rare and len(rares) > 0) or len(pool) == 0 else pool
-		var i = Globals.rng.randi() % len(from)
-		picks.append(from[i])
+		var i = Modes.deck.randi() % len(from)
+		picks.insert(Modes.deck.randi() % (len(picks) + 1), from[i])
 		from.remove(i)
 	force_rare = false
-	picks.shuffle()
 	return picks

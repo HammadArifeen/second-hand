@@ -41,8 +41,8 @@ func _input(event):
 				stick = event.index
 				origin = event.position
 				knob = event.position
-			elif Globals.player.state == Globals.player.STATES.slowdown and not Globals.player.dead:
-				Globals.player.release = true
+			elif not Globals.player.dead:
+				Globals.player.press()
 	elif event is InputEventScreenDrag and event.index == stick:
 		knob = event.position
 		# the stick trails behind a finger that goes too far, so turning back is instant

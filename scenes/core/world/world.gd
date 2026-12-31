@@ -24,8 +24,10 @@ var boss_n = 0
 var boss = null
 var decals
 var heart_base = 10.0
-const TIMED = ["wind", "rush", "magnet", "recall", "armor"]
-var boss_order = [] # the four bosses, shuffled for each run
+const TIMED = ["wind", "rush", "magnet", "recall", "armor", "freeze", "double"]
+var kills = 0 # every kill, also in a boss rush, where the score counts bosses
+var contracts
+var boss_order = [] # the bosses, shuffled for each run
 
 var bg: Sprite
 var textures = {}
@@ -62,6 +64,9 @@ func _ready():
 	var hazards = Node2D.new()
 	hazards.set_script(preload("res://scenes/core/world/hazards.gd"))
 	add_child(hazards)
+	contracts = Node.new()
+	contracts.set_script(preload("res://scenes/core/world/contracts.gd"))
+	add_child(contracts)
 
 func on_env_changed():
 	bg.texture = textures[Globals.env["key"]]
@@ -87,24 +92,31 @@ func spawn_enemy():
 		boss_n += 1
 		data.roll(Enums.KINDS.boss)
 		if len(boss_order) == 0:
-			boss_order = [0, 1, 2, 3]
-			boss_order.shuffle()
+			boss_order = Modes.boss_order()
 		data.boss_type = boss_order.pop_front()
-		data.max_hp = 160 + 60 * boss_n
+		data.max_hp = 130 + 45 * boss_n if Modes.current == "rush" else 160 + 60 * boss_n
 		Signals.emit_signal("announce", Enums.BOSS_NAMES[data.boss_type])
 		Sfx.play("boss_intro")
 	else:
-		data.generate(score)
+		data.generate(Globals.heat())
 		# the ones that do not shoot need company, and one of each at a time is plenty
 		if data.no_gun and (enemy_count <= 1 or count_kind(Enums.KINDS.runner) + count_kind(Enums.KINDS.thief) >= 1):
 			data.roll(Enums.KINDS.guard)
-		if data.kind in [Enums.KINDS.medic, Enums.KINDS.magician] and count_kind(data.kind) >= 1:
+		if data.kind in [Enums.KINDS.medic, Enums.KINDS.magician, Enums.KINDS.agent, Enums.KINDS.engineer] and count_kind(data.kind) >= 1:
 			data.roll(Enums.KINDS.guard)
 		if data.kind == Enums.KINDS.thief and Records.first_time("thief"):
 			Signals.emit_signal("announce", "THIEF! CATCH IT DURING A STALL")
 		elif data.kind == Enums.KINDS.magician and Records.first_time("magician"):
 			Signals.emit_signal("announce", "A MAGICIAN: WATCH THE CURVE")
-		if score >= 15 and Globals.rng.randf() < clamp(0.12 + (score - 60) * 0.002, 0.12, 0.3):
+		elif data.kind == Enums.KINDS.agent and Records.first_time("agent"):
+			Signals.emit_signal("announce", "TIME AGENT: STALLS DO NOT STOP HIM")
+		elif data.kind == Enums.KINDS.engineer and Records.first_time("engineer"):
+			Signals.emit_signal("announce", "ENGINEER: BEAT HIM TO STOP HIS SENTRIES")
+		var heat = Globals.heat()
+		var odds = clamp(0.12 + (heat - 60) * 0.002, 0.12, 0.3)
+		if Modes.is_on("elite"):
+			odds = 0.4
+		if heat >= (5 if Modes.is_on("elite") else 15) and Globals.rng.randf() < odds:
 			data.elite = true
 			data.max_hp *= 2.0
 			data.fire_time *= 0.8
@@ -137,6 +149,9 @@ func on_drop(gpos, kind):
 	spawn(p, pos)
 
 func on_boss_killed(gpos):
+	if Modes.current == "rush":
+		boss_due = true
+		set_score(score + 1)
 	boss_alive = false
 	boss = null
 	on_drop(gpos, "heart")
@@ -166,9 +181,13 @@ func get_pos():
 
 func on_enemy_killed():
 	enemy_count -= 1
-	score += 1
-	Globals.score = score
-	Records.on_score(score)
+	kills += 1
+	if Upgrades.level("vampire") > 0 and kills % 12 == 0 and Globals.player:
+		Globals.player.hp += 1
+		Signals.emit_signal("popup", "LEECH", Globals.player_gpos, Globals.RED)
+	if Modes.current == "rush":
+		return
+	set_score(score + 1)
 	if score > 200:
 		max_enemies = 6
 	elif score > 100:
@@ -177,12 +196,11 @@ func on_enemy_killed():
 		max_enemies = 4
 	elif score > 5:
 		max_enemies = 3
+	if Modes.is_on("double") and score > 5:
+		max_enemies += 1
 	
 	if score % 25 == 0:
 		boss_due = true
-	if Upgrades.level("vampire") > 0 and score % 12 == 0 and Globals.player:
-		Globals.player.hp += 1
-		Signals.emit_signal("popup", "LEECH", Globals.player_gpos, Globals.RED)
 	if score % 10 == 0:
 		pending_upgrades += 1
 		if $UpgradeTimer.is_stopped():
@@ -193,6 +211,13 @@ func on_enemy_killed():
 		Sfx.play("hazard")
 		Signals.emit_signal("mod_changed", Globals.mod)
 		$ModTimer.start()
+	elif score % 10 == 2 and score >= 12:
+		contracts.offer()
+
+func set_score(value):
+	score = value
+	Globals.score = score
+	Records.on_score(score)
 
 func _on_UpgradeTimer_timeout():
 	if dead or pending_upgrades <= 0:
@@ -201,8 +226,11 @@ func _on_UpgradeTimer_timeout():
 	pending_upgrades -= 1
 	Signals.emit_signal("upgrade_offer")
 
+func pace_pickups():
+	$HeartTimer.wait_time = heart_base * (0.5 if Upgrades.level("greed") > 0 else 1.0) * (0.5 if Modes.is_on("lucky") else 1.0)
+
 func on_upgrade_picked(_id):
-	$HeartTimer.wait_time = heart_base * (0.5 if Upgrades.level("greed") > 0 else 1.0)
+	pace_pickups()
 	if pending_upgrades > 0 and not dead:
 		$UpgradeTimer.start()
 
@@ -227,32 +255,41 @@ func _on_EnemyTimer_timeout():
 
 func _on_HeartTimer_timeout():
 	var p = pickup_scene.instance()
-	if score >= 6 and Globals.rng.randf() < 0.35:
+	if Globals.heat() >= 6 and Globals.rng.randf() < 0.35:
 		p.kind = TIMED[Globals.rng.randi() % len(TIMED)]
 	spawn(p, get_pos())
 
 func on_reset():
-	if not first_run:
+	# starting again from a menu can beat the rewind mark to it
+	$RestartTimer.stop()
+	if not first_run or Modes.fixed_env() >= 0:
 		Globals.next_env()
+	if not first_run:
 		Sfx.play("rewind")
 		$Player.position = Vector2(192, 212)
 		Globals.player.position = Globals.push_out($Player.position, 6.0)["pos"]
 	first_run = false
 	dead = false
 	score = 0
+	kills = 0
 	Globals.score = 0
 	enemy_count = 0
 	max_enemies = 2
 	mod_i = 0
 	pos_queue = []
-	boss_due = false
+	boss_due = Modes.current == "rush"
 	boss_alive = false
 	boss = null
 	boss_n = 0
 	boss_order = []
-	$HeartTimer.wait_time = heart_base
+	pace_pickups()
 	Globals.mod = Enums.MODS.none
 	$HeartTimer.start()
+	for id in Modes.start_edges():
+		Upgrades.add(id)
+	pending_upgrades = 3 if Modes.current == "rush" else 0
+	if pending_upgrades > 0:
+		$UpgradeTimer.start()
 
 func _on_RestartTimer_timeout():
 	var restart = pickup_scene.instance()

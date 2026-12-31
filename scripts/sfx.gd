@@ -4,7 +4,8 @@ const NAMES = ["combo", "cover_hit", "death", "hazard", "hit_enemy", "hurt", "ki
 	"pickup", "pickup_spawn", "return", "rewind", "shot_drone", "shot_pistol", "shot_shotgun", "shot_sniper", 
 	"slow_end", "slow_start", "sniper_charge", "spawn", "tag", "tick", "ui_move", "ui_select", "upgrade_open", 
 	"graze", "heartbeat", "block", "boss_intro", 
-	"blink", "steal", "recall", "unlock", "laser", "bell", "bounce"]
+	"blink", "steal", "recall", "unlock", "laser", "bell", "bounce", 
+	"build", "deal", "smash", "contract", "paid", "freeze"]
 
 # Per-sound mix trim in dB, balanced from the measured loudness of each file.
 const TRIM = {"hazard": - 8.0, "kill_guard": - 5.0, "hurt": - 3.0, "hit_enemy": - 7.0, "shot_pistol": - 9.0, 
@@ -13,7 +14,8 @@ const TRIM = {"hazard": - 8.0, "kill_guard": - 5.0, "hurt": - 3.0, "hit_enemy": 
 	"death": - 2.0, "combo": - 4.0, "pickup": - 4.0, "pickup_spawn": - 8.0, "rewind": - 6.0, "upgrade_open": - 3.0, 
 	"ui_select": 0.0, "ui_move": 0.0, "tick": - 2.0, 
 	"graze": - 9.0, "heartbeat": - 5.0, "block": - 7.0, "boss_intro": - 3.0, 
-	"blink": - 8.0, "steal": - 5.0, "recall": - 3.0, "unlock": - 4.0, "laser": - 8.0, "bell": - 7.0, "bounce": - 10.0}
+	"blink": - 8.0, "steal": - 5.0, "recall": - 3.0, "unlock": - 4.0, "laser": - 8.0, "bell": - 7.0, "bounce": - 10.0, 
+	"build": - 6.0, "deal": - 8.0, "smash": - 5.0, "contract": - 5.0, "paid": - 4.0, "freeze": - 5.0}
 
 const POOL_SIZE = 16
 const MUSIC_DB = - 9.0
@@ -123,7 +125,7 @@ func _process(delta):
 	var want = {"drive": 0.0, "boss": 0.0}
 	if playing:
 		want["boss"] = 1.0 if world.boss_alive else 0.0
-		want["drive"] = clamp((Globals.score - 5) / 25.0, 0.0, 1.0)
+		want["drive"] = clamp((Globals.heat() - 5) / 25.0, 0.0, 1.0)
 	# between runs, and while a menu is open, the music steps back
 	var quiet = get_tree().paused or (world and is_instance_valid(world) and world.dead and not world.first_run)
 	duck = move_toward(duck, 1.0 if quiet else 0.0, rdelta * 2.0)

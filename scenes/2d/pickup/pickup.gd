@@ -9,6 +9,8 @@ const KIND_TEX = {
 	"magnet": preload("res://assets/gfx/p_pk_magnet.png"), 
 	"recall": preload("res://assets/gfx/p_pk_recall.png"), 
 	"armor": preload("res://assets/gfx/p_pk_armor.png"), 
+	"freeze": preload("res://assets/gfx/p_pk_freeze.png"), 
+	"double": preload("res://assets/gfx/p_pk_double.png"), 
 }
 
 var t = 0.0

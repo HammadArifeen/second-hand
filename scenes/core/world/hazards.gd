@@ -9,6 +9,7 @@ const TEX_CRATE = preload("res://assets/gfx/p_crate.png")
 const TEX_WARN = preload("res://assets/gfx/p_warn.png")
 const TEX_GUST = preload("res://assets/gfx/p_gust.png")
 const TEX_DROP = preload("res://assets/gfx/p_drop.png")
+const TEX_LAMP = preload("res://assets/gfx/p_lamp.png")
 const TEX_PENDULUM = preload("res://assets/gfx/p_pendulum.png")
 
 const NAMES = {
@@ -22,6 +23,8 @@ const NAMES = {
 	"docks": "CRATE DROP",
 	"museum": "ALARM TRIPPED",
 	"tower": "THE PENDULUM",
+	"lab": "TIME LEAK",
+	"theatre": "FALLING LIGHTS",
 }
 
 const DARK_SHADER = """
@@ -51,6 +54,12 @@ const PIVOT = Vector2(192, - 70)
 const ROD = 206.0
 const SWING_START = 1.5
 const SWING_TIME = 7.4
+const PAD = Vector2(192, 136) # the lab's time machine
+const LEAK_R = 66.0
+const LEAK_TIME = 8.0
+var lamps = [] # theatre: [position, time it lands, landed]
+const LAMP_FALL = 1.2
+const LAMP_R = 16.0
 
 func _ready():
 	name = "Hazards"
@@ -85,6 +94,8 @@ func clear():
 	dark.visible = false
 	Globals.wind = Vector2.ZERO
 	Globals.slow_factor = 1.0
+	Globals.leak = {}
+	lamps = []
 	spots = []
 	beams = []
 	volley = - 1
@@ -92,14 +103,14 @@ func clear():
 
 func finish():
 	clear()
-	timer = Globals.rng.randf_range(15.0, 22.0)
+	timer = Globals.rng.randf_range(15.0, 22.0) * (0.5 if Modes.is_on("season") else 1.0)
 
 func _process(delta):
 	if not Globals.world or Globals.world.dead:
 		return
 	if active == "":
 		timer -= delta
-		if timer <= 0.0 and Globals.score >= 3 and Globals.env:
+		if timer <= 0.0 and Globals.heat() >= 3 and Globals.env:
 			start()
 	else:
 		t += delta
@@ -310,6 +321,45 @@ func run_tower(_delta):
 	if t > SWING_START + SWING_TIME:
 		finish()
 
+# ---------------------------------------------------------------- lab: time leak
+# Hurts nobody, but everything around the machine wades through slow time for a while.
+func leak_r():
+	return LEAK_R * ease(clamp(min(t - 1.0, LEAK_TIME - t) * 1.6, 0.0, 1.0), 0.4)
+
+func run_lab(_delta):
+	if t > LEAK_TIME:
+		finish()
+		return
+	if t > 1.0:
+		if not landed:
+			landed = true
+			Sfx.play_at("freeze", PAD, 0.6)
+			Fx.ring(PAD, Color("6fe0f0"), 10, LEAK_R, 0.5)
+		Globals.leak = {"c": PAD, "r": leak_r(), "k": 0.35}
+
+# ---------------------------------------------------------------- theatre: stage lights
+# Five lamps come down one after another, each where the player was standing.
+func run_theatre(_delta):
+	if len(lamps) < 5 and t > 0.5 + len(lamps) * 0.75:
+		lamps.append([Globals.player_gpos, t + LAMP_FALL, false])
+	var busy = len(lamps) < 5
+	for lamp in lamps:
+		if t < lamp[1]:
+			busy = true
+		elif not lamp[2]:
+			lamp[2] = true
+			hit_list = []
+			zone_c = lamp[0]
+			zone_r = LAMP_R
+			strike(funcref(self, "in_circle"), 30.0)
+			Sfx.play_at("smash", zone_c, 1.0, 0.1)
+			Signals.emit_signal("shake", 2.0)
+			Fx.puff(zone_c, Color("fff1b8"), 20, 0.15)
+			Fx.chunks(zone_c, Color("565c6e"), 7, 200, 1.0)
+			Fx.chunks(zone_c, Color("ffe27a"), 6, 230, 0.8)
+	if not busy:
+		finish()
+
 # ---------------------------------------------------------------- telegraphs
 func warn(pos, blink = true):
 	if blink and int(t * 8.0) % 2 == 0:
@@ -382,6 +432,28 @@ func _draw():
 			draw_line(PIVOT, at, Color("14121f"), 5.0)
 			draw_line(PIVOT, at, Color("e0a92e"), 2.8)
 			draw_circle(at + Vector2(5, 9), 18.0, Color(0, 0, 0, 0.22))
+	elif active == "lab":
+		if t < 1.0:
+			draw_arc(PAD, LEAK_R, 0, TAU, 60, Color(0.45, 0.9, 1.0, 0.4 + 0.4 * abs(sin(t * 10.0))), 1.4, true)
+			warn(PAD + Vector2(0, - LEAK_R + 4))
+		else:
+			var r = leak_r()
+			draw_circle(PAD, r, Color(0.3, 0.75, 0.95, 0.2))
+			for i in range(4): # ripples rolling inward
+				var k = 1.0 - fposmod(t * 0.35 + i * 0.25, 1.0)
+				draw_arc(PAD, r * k, 0, TAU, 60, Color(0.6, 0.95, 1.0, 0.5 * k), 1.2, true)
+			draw_arc(PAD, r, 0, TAU, 72, Color(0.7, 0.97, 1.0, 0.85), 1.6, true)
+	elif active == "theatre":
+		for lamp in lamps:
+			if t >= lamp[1]:
+				continue
+			var k = 1.0 - (lamp[1] - t) / LAMP_FALL
+			draw_circle(lamp[0], LAMP_R, Color(1, 0.95, 0.6, 0.12 + 0.2 * k))
+			draw_arc(lamp[0], LAMP_R, 0, TAU, 32, Color(1, 0.3, 0.2, 0.9), 1.4, true)
+			if k > 0.55:
+				var fall = (k - 0.55) / 0.45
+				var size = Vector2(30, 30) * lerp(1.5, 1.0, fall)
+				draw_texture_rect(TEX_LAMP, Rect2(lamp[0] + Vector2(0, - 90.0 * (1.0 - fall * fall)) - size / 2, size), false, Color(1, 1, 1, min(1.0, fall * 4.0)))
 	elif active == "docks":
 		if t < 1.5:
 			var s = spots[0]

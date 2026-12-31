@@ -9,6 +9,7 @@ const TEX_KIND = {
 	"explosive": preload("res://assets/gfx/p_bullet_explosive.png"), 
 	"gold": preload("res://assets/gfx/p_bullet_gold.png"), 
 	"magic": preload("res://assets/gfx/p_bullet_magic.png"), 
+	"card": preload("res://assets/gfx/p_bullet_card.png"), 
 }
 
 var sender
@@ -37,6 +38,7 @@ var pierce = 0
 var homing = 0
 var hit_list = []
 var is_clone = false
+var echo = false # Echo's second, weaker shot
 var kind = ""
 var bounces = 0 # times it can still come off a wall
 var curve = 0.0 # radians per second it bends while fresh
@@ -77,6 +79,8 @@ func _ready():
 	if mod == Enums.MODS.curving and curve == 0.0:
 		curve = 0.9 if Globals.rng.randf() < 0.5 else - 0.9
 	enemy_speed *= slowed()
+	if Modes.is_on("rain"):
+		enemy_speed *= 1.2
 
 # Cold Snap takes a tenth off every enemy bullet's speed per level.
 func slowed():
@@ -85,7 +89,7 @@ func slowed():
 # Makes this a returned (player-owned) bullet with the current upgrades applied.
 func arm_return():
 	state = STATES.shot_player
-	if kind == "magic":
+	if kind == "magic" or kind == "card":
 		kind = ""
 	sprite.texture = TEX_KIND[kind] if kind != "" else TEX_RETURN
 	sprite.scale = Vector2(0.25, 0.25)
@@ -96,6 +100,9 @@ func arm_return():
 		damage *= 2.0
 	if kind == "bomb":
 		damage *= 2.0
+	if echo:
+		damage *= 0.5
+		sprite.modulate.a = 0.6
 	if Globals.player and is_instance_valid(Globals.player) and Globals.player.rush_t > 0.0:
 		player_speed = 480
 	pierce = Upgrades.level("pierce")
@@ -132,7 +139,10 @@ func _process(delta):
 				Fx.flash(global_position, Globals.ORANGE, 8, 0.12)
 	
 	if (state == STATES.shot_enemy or state == STATES.shot_player) and not hanging:
-		real_pos += dir * (player_speed if state == STATES.shot_player else enemy_speed) * delta + Globals.wind * delta
+		var flying = player_speed if state == STATES.shot_player else enemy_speed * Globals.drag(global_position)
+		real_pos += dir * flying * delta + Globals.wind * delta
+		if state == STATES.shot_enemy and Upgrades.level("gravity") > 0:
+			fall_in(delta)
 		if bounces > 0:
 			bounce()
 		elif not Globals.world_rect.has_point(global_position):
@@ -178,6 +188,15 @@ func _process(delta):
 		if mod == Enums.MODS.wide and state == STATES.shot_enemy:
 			sprite.rotation += PI / 2
 			sprite.scale *= 1.2
+
+# Gravity Well: during a stall, bullets nearby drift to the player.
+func fall_in(delta):
+	var p = Globals.player
+	if not p or not is_instance_valid(p) or p.dead or p.state != p.STATES.slowdown:
+		return
+	var lvl = Upgrades.level("gravity")
+	if p.global_position.distance_to(real_pos) < 34.0 + 26.0 * lvl:
+		real_pos += real_pos.direction_to(p.global_position) * 26.0 * lvl * Globals.real(delta)
 
 # Comes off the walls and the furniture instead of stopping there.
 func bounce():
@@ -292,6 +311,10 @@ func on_slowdown_over():
 		arm_return()
 		Fx.flash(global_position, Globals.CYAN, 10, 0.15)
 		var extra = Upgrades.level("split") + Upgrades.level("swarm")
+		if Globals.player and is_instance_valid(Globals.player):
+			if Globals.player.double_t > 0.0:
+				extra += 1
+			Globals.player.remember(global_position, dir, sender)
 		for i in range(extra):
 			var clone = load("res://scenes/2d/bullet/bullet.tscn").instance()
 			clone.state = STATES.shot_player
@@ -321,7 +344,7 @@ func blast(first):
 	for enemy in get_tree().get_nodes_in_group("enemy"):
 		if enemy != first and is_instance_valid(enemy) and not enemy.dead and enemy.global_position.distance_to(global_position) < radius:
 			enemy.knock(global_position.direction_to(enemy.global_position), 0.8)
-			enemy.hp -= damage
+			enemy.hp -= damage * enemy.hurt_mult()
 	Fx.puff(global_position, Globals.ORANGE, radius * 0.8, 0.2)
 	Fx.ring(global_position, Globals.ORANGE, 8, radius, 0.3, false)
 	Fx.chunks(global_position, Color("ff4a3a"), 8, 220, 1.1)
@@ -349,13 +372,16 @@ func _on_Bullet_area_entered(area):
 		hit_list.append(area)
 		if area.blocks(dir):
 			if area.data.boss:
-				area.hp -= damage * 0.4 # the Warden's shield only softens it
+				area.hp -= damage * 0.4 * area.hurt_mult() # the Warden's shield only softens it
 			Sfx.play_at("block", global_position, 1.0, 0.08)
 			Fx.puff(global_position, Color(0.75, 0.9, 1.0), 9, 0.1)
 			Fx.chunks(global_position, Color("5d8fe0"), 3, 120, 0.6)
 			die()
 			return
-		area.hp -= damage
+		var hit = damage * area.hurt_mult()
+		if Upgrades.level("frost") > 0:
+			area.chill = max(area.chill, 2.0 * Upgrades.level("frost"))
+		area.hp -= hit
 		if kind == "explosive" or kind == "bomb":
 			blast(area)
 		elif kind == "gold":
