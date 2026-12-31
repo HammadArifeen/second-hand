@@ -39,3 +39,8 @@ func _process(delta):
 
 func on_game_over():
 	dead = true
+
+# Quitting mid-telegraph: the enemy is not in the tree yet, so nobody else would free it.
+func _exit_tree():
+	if not done and enemy and is_instance_valid(enemy):
+		enemy.free()
