@@ -32,7 +32,7 @@ func _ready():
 	add_child(highlight)
 	title = text("PAUSED", 12, Globals.CREAM, Vector2(CX, 54), 1)
 	hint = text("", 3.8, MUTED, Vector2(CX, 188), 1)
-	for id in ["resume", "music", "sound", "shake", "end"]:
+	for id in ["resume", "music", "sound", "shake", "locker", "end"]:
 		rows.append({"id": id, "label": text("", 6, Globals.CREAM, Vector2.ZERO), "value": text("", 6, Globals.CREAM, Vector2.ZERO, 2)})
 
 func text(string, size, color, pos, align = 0):
@@ -67,7 +67,7 @@ func hide_menu():
 func shown():
 	var out = []
 	for r in rows:
-		if r["id"] != "end" or in_run:
+		if (r["id"] != "end" or in_run) and (r["id"] != "locker" or not in_run):
 			out.append(r)
 	return out
 
@@ -84,7 +84,7 @@ func refresh():
 		r["label"].position = Vector2(CX - 62, y)
 		r["value"].position = Vector2(CX + 62, y)
 		var id = r["id"]
-		r["label"].text = {"resume": "RESUME" if in_run else "BACK", "music": "MUSIC", "sound": "SOUND", "shake": "SCREEN SHAKE", "end": "END THIS RUN"}[id]
+		r["label"].text = {"resume": "RESUME" if in_run else "BACK", "music": "MUSIC", "sound": "SOUND", "shake": "SCREEN SHAKE", "locker": "HATS AND RECORDS", "end": "END THIS RUN"}[id]
 		var value = ""
 		if id == "music" or id == "sound":
 			var v = Settings.get(id)
@@ -124,6 +124,9 @@ func confirm():
 		Globals.player.give_up()
 	elif id == "shake":
 		change(1)
+	elif id == "locker":
+		hide_menu()
+		get_parent().locker.show_locker()
 
 func move(step):
 	selected = int(clamp(selected + step, 0, len(shown()) - 1))
@@ -149,7 +152,7 @@ func handle(event):
 	elif event.is_action_pressed("release") or (event is InputEventKey and event.pressed and not event.echo and event.scancode in [KEY_ENTER, KEY_KP_ENTER]):
 		confirm()
 	elif event is InputEventMouse:
-		var m = get_global_mouse_position()
+		var m = event.position
 		for i in range(len(shown())):
 			if Rect2(CX - 70, TOP + i * STEP - 5, 140, STEP).has_point(m):
 				if selected != i:

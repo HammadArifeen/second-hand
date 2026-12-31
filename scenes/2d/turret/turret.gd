@@ -18,10 +18,10 @@ var spiral_a = 0.0
 var enraged = false
 
 const bullet_scene = preload("res://scenes/2d/bullet/bullet.tscn")
-# indexed by Enums.KINDS: guard, shotgunner, sniper, drone, shield, bomber, runner, medic, boss
-const SOUNDS = ["shot_pistol", "shot_shotgun", "shot_sniper", "shot_drone", "shot_pistol", "shot_shotgun", "shot_pistol", "shot_pistol", "shot_pistol"]
-const MUZZLE = [18.0, 26.0, 29.0, 14.0, 14.0, 26.0, 10.0, 18.0, 38.0]
-const ORIGIN = [Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, - 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 4)]
+# indexed by Enums.KINDS: guard, shotgunner, sniper, drone, shield, bomber, runner, medic, boss, thief, magician
+const SOUNDS = ["shot_pistol", "shot_shotgun", "shot_sniper", "shot_drone", "shot_pistol", "shot_shotgun", "shot_pistol", "shot_pistol", "shot_pistol", "shot_pistol", "shot_drone"]
+const MUZZLE = [18.0, 26.0, 29.0, 14.0, 14.0, 26.0, 10.0, 18.0, 38.0, 10.0, 20.0]
+const ORIGIN = [Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, - 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 4), Vector2(0, 2.6), Vector2(0, 2.6)]
 
 func _ready():
 	self.data = data
@@ -55,6 +55,8 @@ func _process(delta):
 		if data.kind == Enums.KINDS.shield:
 			# the shield turns slowly, so it can be flanked
 			dir = Vector2.RIGHT.rotated(lerp_angle(dir.angle(), want.angle(), min(1.0, delta * 1.6)))
+		elif data.boss and data.boss_type == 3:
+			dir = Vector2.RIGHT.rotated(lerp_angle(dir.angle(), want.angle(), min(1.0, delta * 1.1)))
 		else:
 			dir = want
 	elif data.mode == Enums.TURRET_MODES.rotate:
@@ -68,6 +70,8 @@ func _process(delta):
 func pick_kind():
 	if data.kind == Enums.KINDS.bomber:
 		return "bomb"
+	if data.kind == Enums.KINDS.magician:
+		return "magic"
 	if data.kind == Enums.KINDS.sniper or data.boss:
 		return ""
 	var r = Globals.rng.randf()
@@ -77,14 +81,19 @@ func pick_kind():
 		return "explosive"
 	return ""
 
-func emit_bullet(bullet_dir, speed, from_dir = null):
+# opts: extra bullet properties, e.g. {"kind": "bomb"}. at: a starting point other than the muzzle.
+func emit_bullet(bullet_dir, speed, from_dir = null, opts = {}, at = null):
 	var bullet = bullet_scene.instance()
 	bullet.dir = bullet_dir
 	bullet.sender = self
 	bullet.enemy_speed = speed
 	bullet.sniper = data.kind == Enums.KINDS.sniper
 	bullet.kind = pick_kind()
+	for key in opts:
+		bullet.set(key, opts[key])
 	var from = global_position + ORIGIN[data.kind] + (from_dir if from_dir else bullet_dir) * MUZZLE[data.kind]
+	if at != null:
+		from = at
 	Signals.emit_signal("spawn", bullet, from)
 	return from
 
@@ -96,7 +105,10 @@ func _on_FireTimer_timeout():
 		var bullet_dir = dir
 		if data.mode == Enums.TURRET_MODES.target:
 			bullet_dir = bullet_dir.rotated((i - (data.bullets_per_fire - 1) / 2.0) * deg2rad(data.spread_angle))
-			emit_bullet(bullet_dir, data.bullet_speed, dir)
+			var opts = {}
+			if data.kind == Enums.KINDS.magician:
+				opts["curve"] = 1.1 if shots_left % 2 == 0 else - 1.1
+			emit_bullet(bullet_dir, data.bullet_speed, dir, opts)
 		elif data.mode == Enums.TURRET_MODES.rotate:
 			bullet_dir = bullet_dir.rotated(i * TAU / data.bullets_per_fire)
 			var from = emit_bullet(bullet_dir, data.bullet_speed)
@@ -117,8 +129,11 @@ func _on_ReloadTimer_timeout():
 	_on_FireTimer_timeout()
 
 # ---------------------------------------------------------------- boss
-# Cycles three patterns, each built to be tagged in bulk: a ring, an aimed burst, a spiral.
-# Below half health it rests less between them and adds a fourth, a slowly turning cross.
+# Every boss cycles three patterns, each built to be tagged in bulk. Below half health it rests less
+# between them and adds a fourth. BURSTS holds how many volleys each pattern has, per boss.
+const BURSTS = [[2, 14, 26, 16], [12, 3, 18, 30], [3, 3, 7, 2], [2, 3, 12, 2]]
+const ATTACKS = ["attack_boss", "attack_clock", "attack_demo", "attack_warden"]
+
 func enrage():
 	if enraged:
 		return
@@ -126,7 +141,7 @@ func enrage():
 	boss_t = 1.6
 	burst_left = 0
 	boss_step = 3
-	Signals.emit_signal("announce", "THE BOSS IS FURIOUS")
+	Signals.emit_signal("announce", Enums.BOSS_NAMES[data.boss_type] + " IS FURIOUS")
 	Signals.emit_signal("shake", 4.0)
 	Sfx.play("boss_intro", 1.25)
 	Fx.ring(global_position, Globals.RED, 10, 80, 0.5)
@@ -137,30 +152,7 @@ func boss_process(delta):
 		if burst_gap > 0.0:
 			return
 		burst_left -= 1
-		if pattern == 0:
-			for i in range(22):
-				emit_bullet(Vector2.RIGHT.rotated(i * TAU / 22.0 + spiral_a), 62.0)
-			spiral_a += 0.14
-			Sfx.play_at("shot_shotgun", global_position, 0.8, 0.05)
-			Signals.emit_signal("shake", 1.5)
-			burst_gap = 0.7
-		elif pattern == 1:
-			emit_bullet(dir.rotated(Globals.rng.randf_range( - 0.26, 0.26)), 112.0, dir)
-			Fx.puff(global_position + ORIGIN[data.kind] + dir * (MUZZLE[data.kind] + 1.0), Color(1, 0.95, 0.75), 8, 0.08)
-			Sfx.play_at("shot_pistol", global_position, 1.15, 0.08)
-			burst_gap = 0.085
-		elif pattern == 3:
-			for k in range(4):
-				emit_bullet(Vector2.RIGHT.rotated(spiral_a + k * PI / 2.0), 84.0)
-			spiral_a += 0.09
-			Sfx.play_at("shot_drone", global_position, 0.8, 0.1)
-			burst_gap = 0.13
-		else:
-			for k in range(2):
-				emit_bullet(Vector2.RIGHT.rotated(spiral_a + k * PI), 72.0)
-			spiral_a += 0.42
-			Sfx.play_at("shot_drone", global_position, 1.0, 0.1)
-			burst_gap = 0.075
+		burst_gap = call(ATTACKS[data.boss_type])
 		emit_signal("shot")
 		if burst_left == 0:
 			boss_t = 1.3 if enraged else 2.1
@@ -169,5 +161,137 @@ func boss_process(delta):
 	if boss_t <= 0.0:
 		pattern = boss_step % (4 if enraged else 3)
 		boss_step += 1
-		burst_left = [2, 14, 26, 16][pattern]
+		burst_left = BURSTS[data.boss_type][pattern]
 		burst_gap = 0.0
+
+func flash_muzzle():
+	Fx.puff(global_position + ORIGIN[data.kind] + dir * (MUZZLE[data.kind] + 1.0), Color(1, 0.95, 0.75), 8, 0.08)
+
+func ring(count, speed, opts = {}):
+	for i in range(count):
+		emit_bullet(Vector2.RIGHT.rotated(i * TAU / count + spiral_a), speed, null, opts)
+	Signals.emit_signal("shake", 1.5)
+
+# Each attack fires one volley and returns the pause before the next.
+# The Boss: a ring, an aimed burst, a spiral; then a slowly turning cross.
+func attack_boss():
+	if pattern == 0:
+		ring(22, 62.0)
+		spiral_a += 0.14
+		Sfx.play_at("shot_shotgun", global_position, 0.8, 0.05)
+		return 0.7
+	elif pattern == 1:
+		emit_bullet(dir.rotated(Globals.rng.randf_range( - 0.26, 0.26)), 112.0, dir)
+		flash_muzzle()
+		Sfx.play_at("shot_pistol", global_position, 1.15, 0.08)
+		return 0.085
+	elif pattern == 3:
+		for k in range(4):
+			emit_bullet(Vector2.RIGHT.rotated(spiral_a + k * PI / 2.0), 84.0)
+		spiral_a += 0.09
+		Sfx.play_at("shot_drone", global_position, 0.8, 0.1)
+		return 0.13
+	for k in range(2):
+		emit_bullet(Vector2.RIGHT.rotated(spiral_a + k * PI), 72.0)
+	spiral_a += 0.42
+	Sfx.play_at("shot_drone", global_position, 1.0, 0.1)
+	return 0.075
+
+# The Clockmaker: clock hands ticking round, rings that freeze and then take aim, a pendulum of
+# shots; then two spirals winding against each other.
+func attack_clock():
+	if pattern == 0:
+		for speed in [58.0, 76.0, 94.0]:
+			emit_bullet(Vector2.UP.rotated(spiral_a), speed)
+			emit_bullet(Vector2.UP.rotated(spiral_a / 12.0 + PI), speed)
+		for k in [1, 2]:
+			emit_bullet(Vector2.UP.rotated(spiral_a + k * TAU / 3.0), 70.0)
+		spiral_a += TAU / 12.0
+		Sfx.play_at("tick", global_position, 0.8 if burst_left % 2 == 0 else 1.0, 0.0, 4.0)
+		return 0.24
+	elif pattern == 1:
+		ring(14, 88.0, {"hang": 0.55})
+		spiral_a += 0.22
+		Sfx.play_at("bell", global_position, 1.4, 0.03)
+		return 0.95
+	elif pattern == 3:
+		emit_bullet(Vector2.RIGHT.rotated(spiral_a), 76.0)
+		emit_bullet(Vector2.RIGHT.rotated( - spiral_a + PI), 76.0)
+		spiral_a += 0.37
+		Sfx.play_at("shot_drone", global_position, 1.2, 0.1)
+		return 0.075
+	emit_bullet(dir.rotated(sin(burst_left * 0.5) * 0.9), 96.0, dir)
+	Sfx.play_at("shot_pistol", global_position, 1.3, 0.05)
+	return 0.1
+
+# The Demolitionist: lobbed bombs, wide blasts, a carpet of bombs all round; then rings of rockets.
+func attack_demo():
+	if pattern == 0:
+		emit_bullet(dir.rotated((burst_left - 1) * 0.45), Globals.rng.randf_range(62.0, 88.0), dir, {"kind": "bomb"})
+		flash_muzzle()
+		Sfx.play_at("shot_shotgun", global_position, 0.9, 0.05)
+		return 0.45
+	elif pattern == 1:
+		for i in range(7):
+			emit_bullet(dir.rotated((i - 3) * 0.23), 88.0, dir)
+		flash_muzzle()
+		Signals.emit_signal("shake", 1.5)
+		Sfx.play_at("shot_shotgun", global_position, 0.75, 0.05)
+		return 0.65
+	elif pattern == 3:
+		ring(12, 70.0, {"kind": "explosive"})
+		spiral_a += PI / 12.0
+		Sfx.play_at("shot_shotgun", global_position, 0.65, 0.05)
+		return 0.8
+	emit_bullet(Vector2.RIGHT.rotated(spiral_a), 50.0 + 12.0 * (burst_left % 3), null, {"kind": "bomb"})
+	spiral_a += TAU * 0.382
+	Sfx.play_at("shot_shotgun", global_position, 1.1, 0.05)
+	return 0.2
+
+# The Warden, behind a riot shield: a cage that closes in with one way out, a wall of shots, paired
+# bursts; then walls from the sides of the room, each with a gap.
+func attack_warden():
+	if pattern == 0:
+		cage()
+		Sfx.play_at("block", Globals.player_gpos, 0.6, 0.0, 4.0)
+		return 1.6
+	elif pattern == 1:
+		var side = dir.tangent()
+		var from = global_position + ORIGIN[data.kind] + dir * 26.0
+		for i in range( - 4, 5):
+			emit_bullet(dir, 82.0, dir, {}, from + side * i * 11.0)
+		Signals.emit_signal("shake", 1.5)
+		Sfx.play_at("shot_shotgun", global_position, 0.85, 0.05)
+		return 0.75
+	elif pattern == 3:
+		side_wall(burst_left % 2 == 0)
+		Sfx.play("shot_shotgun", 0.6, 0.05)
+		return 1.3
+	for s in [ - 1, 1]:
+		emit_bullet(dir.rotated(s * (0.1 + 0.03 * (burst_left % 4))), 104.0, dir)
+	flash_muzzle()
+	Sfx.play_at("shot_pistol", global_position, 1.0, 0.08)
+	return 0.13
+
+func cage():
+	var count = 18
+	var gap = Globals.rng.randi() % count
+	var c = Globals.player_gpos
+	for i in range(count):
+		if (i - gap + count) % count < 4:
+			continue
+		var out = Vector2.RIGHT.rotated(i * TAU / count)
+		var at = c + out * 74.0
+		if Globals.world_rect.grow( - 3.0).has_point(at) and not Globals.in_cover(at, 2.0):
+			emit_bullet( - out, 36.0, null, {}, at)
+
+func side_wall(from_left):
+	var r = Globals.world_rect
+	var count = 15 if from_left else 17
+	var step = (r.size.y if from_left else r.size.x) / count
+	var gap = 1 + Globals.rng.randi() % (count - 5)
+	for i in range(count):
+		if i >= gap and i < gap + 4:
+			continue
+		var at = r.position + (Vector2(4, (i + 0.5) * step) if from_left else Vector2((i + 0.5) * step, 4))
+		emit_bullet(Vector2.RIGHT if from_left else Vector2.DOWN, 58.0, null, {}, at)

@@ -8,6 +8,7 @@ const TEX_KIND = {
 	"bomb": preload("res://assets/gfx/p_bullet_bomb.png"), 
 	"explosive": preload("res://assets/gfx/p_bullet_explosive.png"), 
 	"gold": preload("res://assets/gfx/p_bullet_gold.png"), 
+	"magic": preload("res://assets/gfx/p_bullet_magic.png"), 
 }
 
 var sender
@@ -37,6 +38,11 @@ var homing = 0
 var hit_list = []
 var is_clone = false
 var kind = ""
+var bounces = 0 # times it can still come off a wall
+var curve = 0.0 # radians per second it bends while fresh
+var hang = 0.0 # when set, it stops at this age, then takes aim at the player
+const CURVE_TIME = 1.7
+const HANG_TIME = 0.75
 
 var sprite: Sprite
 var born = 0.0
@@ -66,10 +72,21 @@ func _ready():
 		enemy_speed = 0
 	if mod == Enums.MODS.wide:
 		size = Vector2(14, 10)
+	if mod == Enums.MODS.bouncy:
+		bounces = 1
+	if mod == Enums.MODS.curving and curve == 0.0:
+		curve = 0.9 if Globals.rng.randf() < 0.5 else - 0.9
+	enemy_speed *= slowed()
+
+# Cold Snap takes a tenth off every enemy bullet's speed per level.
+func slowed():
+	return pow(0.9, Upgrades.level("cold"))
 
 # Makes this a returned (player-owned) bullet with the current upgrades applied.
 func arm_return():
 	state = STATES.shot_player
+	if kind == "magic":
+		kind = ""
 	sprite.texture = TEX_KIND[kind] if kind != "" else TEX_RETURN
 	sprite.scale = Vector2(0.25, 0.25)
 	damage = 10.0 * (1.0 + 0.5 * Upgrades.level("heavy"))
@@ -83,6 +100,7 @@ func arm_return():
 		player_speed = 480
 	pierce = Upgrades.level("pierce")
 	homing = Upgrades.level("homing") + Upgrades.level("swarm")
+	bounces = Upgrades.level("ricochet") + 2 * Upgrades.level("pinball")
 	size = Vector2(12, 8)
 	mod = Enums.MODS.none
 
@@ -97,17 +115,30 @@ func _process(delta):
 			return
 	
 	if mod == Enums.MODS.rockets and state == STATES.shot_enemy and not sniper:
-		enemy_speed = 150 * time * time
+		enemy_speed = 150 * time * time * slowed()
 	
 	if state == STATES.shot_player and homing > 0:
 		steer(delta)
 	
-	if state == STATES.shot_enemy or state == STATES.shot_player:
+	var hanging = false
+	if state == STATES.shot_enemy:
+		if curve != 0.0 and time < CURVE_TIME:
+			dir = dir.rotated(curve * delta)
+		if hang > 0.0 and time > hang:
+			hanging = time < hang + HANG_TIME
+			if not hanging:
+				hang = 0.0
+				dir = global_position.direction_to(Globals.player_gpos)
+				Fx.flash(global_position, Globals.ORANGE, 8, 0.12)
+	
+	if (state == STATES.shot_enemy or state == STATES.shot_player) and not hanging:
 		real_pos += dir * (player_speed if state == STATES.shot_player else enemy_speed) * delta + Globals.wind * delta
-		if not Globals.world_rect.has_point(global_position):
+		if bounces > 0:
+			bounce()
+		elif not Globals.world_rect.has_point(global_position):
 			die()
 			return
-		if Globals.in_cover(global_position, - 1.0):
+		elif Globals.in_cover(global_position, - 1.0):
 			Sfx.play_at("cover_hit", global_position, 1.0, 0.25, 0.0, 40)
 			die()
 			return
@@ -147,6 +178,35 @@ func _process(delta):
 		if mod == Enums.MODS.wide and state == STATES.shot_enemy:
 			sprite.rotation += PI / 2
 			sprite.scale *= 1.2
+
+# Comes off the walls and the furniture instead of stopping there.
+func bounce():
+	var r = Globals.world_rect
+	var normal = Vector2.ZERO
+	if real_pos.x < r.position.x:
+		normal = Vector2.RIGHT
+	elif real_pos.x > r.end.x:
+		normal = Vector2.LEFT
+	elif real_pos.y < r.position.y:
+		normal = Vector2.DOWN
+	elif real_pos.y > r.end.y:
+		normal = Vector2.UP
+	else:
+		var out = Globals.push_out(real_pos, 1.0)
+		if not out["hit"]:
+			return
+		normal = out["normal"]
+		real_pos = out["pos"]
+	real_pos.x = clamp(real_pos.x, r.position.x + 0.5, r.end.x - 0.5)
+	real_pos.y = clamp(real_pos.y, r.position.y + 0.5, r.end.y - 0.5)
+	if dir.dot(normal) < 0.0:
+		dir = dir.bounce(normal)
+	bounces -= 1
+	Sfx.play_at("bounce", real_pos, 1.0, 0.15, - 4.0, 40)
+	Fx.flash(real_pos, Globals.CYAN if state == STATES.shot_player else Globals.ORANGE, 7, 0.12)
+	if state == STATES.shot_player and Upgrades.level("pinball") > 0:
+		damage *= 1.3
+		hit_list = []
 
 # Counts once the bullet has started moving away again, so only real misses score.
 func check_graze():
@@ -212,6 +272,8 @@ func steer(delta):
 func send_back(_ignore = null):
 	if state == STATES.shot_enemy:
 		Globals.tags += 1
+		if Globals.player and is_instance_valid(Globals.player):
+			Globals.player.on_tag()
 		Sfx.play("tag", 0.85 + min(Globals.tags, 14) * 0.045, 0.02, 0.0, 20)
 		state = STATES.idle
 		born = 0.0
@@ -286,6 +348,8 @@ func _on_Bullet_area_entered(area):
 	if state == STATES.shot_player and area.is_in_group("enemy") and not hit_list.has(area) and not area.dead:
 		hit_list.append(area)
 		if area.blocks(dir):
+			if area.data.boss:
+				area.hp -= damage * 0.4 # the Warden's shield only softens it
 			Sfx.play_at("block", global_position, 1.0, 0.08)
 			Fx.puff(global_position, Color(0.75, 0.9, 1.0), 9, 0.1)
 			Fx.chunks(global_position, Color("5d8fe0"), 3, 120, 0.6)

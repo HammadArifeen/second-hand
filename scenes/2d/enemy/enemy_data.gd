@@ -20,6 +20,7 @@ export (float) var bullet_speed = 80.0
 var elite = false
 var no_gun = false
 var boss = false
+var boss_type = 0 # index into Enums.BOSS_NAMES
 
 const knock_speed = 150
 const knock_decel = 400
@@ -35,7 +36,7 @@ func get_power():
 		power += 2.0
 	if kind == Enums.KINDS.sniper:
 		power += 4.0
-	if kind == Enums.KINDS.runner or kind == Enums.KINDS.shield or kind == Enums.KINDS.bomber:
+	if kind == Enums.KINDS.runner or kind == Enums.KINDS.shield or kind == Enums.KINDS.bomber or kind == Enums.KINDS.thief:
 		power += 3.0
 	
 	return power
@@ -56,6 +57,10 @@ func available_kinds(score):
 		kinds.append(Enums.KINDS.bomber)
 	if score >= 32:
 		kinds.append(Enums.KINDS.medic)
+	if score >= 14:
+		kinds.append(Enums.KINDS.thief)
+	if score >= 23:
+		kinds.append(Enums.KINDS.magician)
 	return kinds
 
 func roll(new_kind):
@@ -97,6 +102,27 @@ func roll(new_kind):
 		fire_time = 1.0
 		reload_time = 1.0
 		no_gun = true
+	elif kind == Enums.KINDS.thief:
+		ai = Enums.ENEMY_AI.chase
+		mode = Enums.TURRET_MODES.target
+		max_hp = 10
+		run_speed = rng.randf_range(62, 70)
+		bullets_per_fire = 0
+		ammo = 1
+		fire_time = 1.0
+		reload_time = 1.0
+		no_gun = true
+	elif kind == Enums.KINDS.magician:
+		ai = Enums.ENEMY_AI.patrol
+		mode = Enums.TURRET_MODES.target
+		max_hp = rng.randf_range(20, 28)
+		run_speed = rng.randf_range(12, 20)
+		bullets_per_fire = rng.randi() % 3 + 3
+		ammo = 2
+		spread_angle = rng.randf_range(24, 34)
+		fire_time = 0.45
+		reload_time = rng.randf_range(2.0, 2.8)
+		bullet_speed = 74.0
 	elif kind == Enums.KINDS.medic:
 		ai = Enums.ENEMY_AI.patrol
 		mode = Enums.TURRET_MODES.target
@@ -168,7 +194,7 @@ func pick_weighted(kinds, score):
 			w = lerp(3.0, 0.8, clamp(score / 60.0, 0.0, 1.0))
 		elif k == Enums.KINDS.drone:
 			w = 1.3
-		elif k == Enums.KINDS.medic:
+		elif k == Enums.KINDS.medic or k == Enums.KINDS.thief:
 			w = 0.6
 		weights.append(w)
 		total += w

@@ -9,6 +9,7 @@ const TEX_CRATE = preload("res://assets/gfx/p_crate.png")
 const TEX_WARN = preload("res://assets/gfx/p_warn.png")
 const TEX_GUST = preload("res://assets/gfx/p_gust.png")
 const TEX_DROP = preload("res://assets/gfx/p_drop.png")
+const TEX_PENDULUM = preload("res://assets/gfx/p_pendulum.png")
 
 const NAMES = {
 	"office": "SPRINKLERS",
@@ -19,6 +20,8 @@ const NAMES = {
 	"kitchen": "GREASE FIRE",
 	"casino": "JACKPOT",
 	"docks": "CRATE DROP",
+	"museum": "ALARM TRIPPED",
+	"tower": "THE PENDULUM",
 }
 
 const DARK_SHADER = """
@@ -40,6 +43,14 @@ var hit_list = []
 var spots = []
 var wind_dir = 1.0
 var landed = false
+var beams = [] # museum: [vertical, coordinate]
+var volley = - 1
+const VOLLEY_TIME = 1.9 # warning plus beam
+const BEAM_ON = 1.3
+const PIVOT = Vector2(192, - 70)
+const ROD = 206.0
+const SWING_START = 1.5
+const SWING_TIME = 7.4
 
 func _ready():
 	name = "Hazards"
@@ -75,6 +86,8 @@ func clear():
 	Globals.wind = Vector2.ZERO
 	Globals.slow_factor = 1.0
 	spots = []
+	beams = []
+	volley = - 1
 	update()
 
 func finish():
@@ -238,6 +251,65 @@ func run_docks(_delta):
 	if t > 2.1:
 		finish()
 
+# ---------------------------------------------------------------- museum: laser alarm
+# Three volleys. Each lays three beams, one of them through where the player was standing.
+func run_museum(_delta):
+	var n = int(t / VOLLEY_TIME)
+	if n >= 3:
+		finish()
+		return
+	if n != volley:
+		volley = n
+		landed = false
+		hit_list = []
+		beams = []
+		var p = Globals.player_gpos
+		var r = Globals.world_rect.grow( - 14.0)
+		for i in range(3):
+			var vertical = (i + n) % 2 == 0
+			var at = p.x if vertical else p.y
+			if i > 0:
+				at = Globals.rng.randf_range(r.position.x, r.end.x) if vertical else Globals.rng.randf_range(r.position.y, r.end.y)
+			beams.append([vertical, at])
+		Sfx.play("tick", 1.5, 0.0, 6.0)
+	if fmod(t, VOLLEY_TIME) > BEAM_ON:
+		if not landed:
+			landed = true
+			Sfx.play("laser", 1.0, 0.05)
+			Signals.emit_signal("shake", 1.5)
+		strike(funcref(self, "in_beams"), 20.0)
+
+func in_beams(p):
+	for b in beams:
+		if abs((p.x if b[0] else p.y) - b[1]) < 5.0:
+			return true
+	return false
+
+# ---------------------------------------------------------------- tower: pendulum
+func bob_at(time):
+	var a = 0.95 * cos((time - SWING_START) * PI / 1.85)
+	return PIVOT + Vector2(sin(a), cos(a)) * ROD
+
+func run_tower(_delta):
+	if t < SWING_START:
+		return
+	var at = bob_at(t)
+	# a fresh swing can hit the same enemy again
+	var swing = int((t - SWING_START) / 1.85)
+	if swing != volley:
+		volley = swing
+		hit_list = []
+		Sfx.play_at("bell", Vector2(192, 60), 0.8, 0.02)
+	sprite.texture = TEX_PENDULUM
+	sprite.rotation = (PIVOT - at).angle() + PI / 2
+	sprite.position = at
+	sprite.visible = true
+	zone_c = at
+	zone_r = 18.0
+	strike(funcref(self, "in_circle"), 30.0)
+	if t > SWING_START + SWING_TIME:
+		finish()
+
 # ---------------------------------------------------------------- telegraphs
 func warn(pos, blink = true):
 	if blink and int(t * 8.0) % 2 == 0:
@@ -280,6 +352,36 @@ func _draw():
 				for o in [Vector2( - 6, 2), Vector2(6, 2), Vector2(0, - 3)]:
 					var sz = Vector2(13, 16) * f
 					draw_texture_rect(TEX_FLAME, Rect2(s + o - Vector2(sz.x / 2, sz.y - 6), sz), false)
+	elif active == "museum":
+		var r = Globals.world_rect
+		var on = fmod(t, VOLLEY_TIME) > BEAM_ON
+		var k = fmod(t, VOLLEY_TIME) / BEAM_ON
+		draw_rect(r, Color(1, 0.1, 0.1, 0.05 + 0.05 * sin(t * 9.0)))
+		for b in beams:
+			var from = Vector2(b[1], r.position.y) if b[0] else Vector2(r.position.x, b[1])
+			var to = Vector2(b[1], r.end.y) if b[0] else Vector2(r.end.x, b[1])
+			if on:
+				draw_line(from, to, Color(1, 0.2, 0.2, 0.35), 11.0)
+				draw_line(from, to, Color(1, 0.35, 0.3), 5.0)
+				draw_line(from, to, Color(1, 0.95, 0.9), 2.0)
+			else:
+				draw_line(from, to, Color(1, 0.25, 0.2, 0.25 + 0.45 * k), 1.0 + 0.6 * k)
+				warn(from.linear_interpolate(to, 0.04))
+				warn(from.linear_interpolate(to, 0.96))
+	elif active == "tower":
+		for i in range(27): # the arc it will follow
+			var a = lerp( - 0.62, 0.62, i / 26.0)
+			var p = PIVOT + Vector2(sin(a), cos(a)) * ROD
+			if Globals.world_rect.has_point(p):
+				draw_circle(p, 1.6, Color(1, 0.3, 0.2, 0.5 + 0.4 * sin(t * 9.0 - i * 0.5)))
+		if t < SWING_START:
+			for a in [ - 0.55, 0.0, 0.55]:
+				warn(PIVOT + Vector2(sin(a), cos(a)) * ROD)
+		else:
+			var at = bob_at(t)
+			draw_line(PIVOT, at, Color("14121f"), 5.0)
+			draw_line(PIVOT, at, Color("e0a92e"), 2.8)
+			draw_circle(at + Vector2(5, 9), 18.0, Color(0, 0, 0, 0.22))
 	elif active == "docks":
 		if t < 1.5:
 			var s = spots[0]

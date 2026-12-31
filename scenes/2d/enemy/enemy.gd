@@ -1,8 +1,10 @@
 extends Area2D
 
 const Rig = preload("res://scripts/rig.gd")
-const KIND_NAMES = ["guard", "shotgunner", "sniper", "drone", "shield", "bomber", "runner", "medic", "boss"]
-const KIND_COLORS = [Color("e0343c"), Color("4a4f60"), Color("f6efdc"), Color("ff9a2e"), Color("2f5fb0"), Color("6b7a3a"), Color("f2c230"), Color("f4f6fb"), Color("5b2a86")]
+const KIND_NAMES = ["guard", "shotgunner", "sniper", "drone", "shield", "bomber", "runner", "medic", "boss", "thief", "magician"]
+const BOSS_RIGS = ["boss", "boss_clock", "boss_demo", "boss_warden"]
+const BOSS_COLORS = [Color("5b2a86"), Color("6b4326"), Color("ff8a2a"), Color("26386b")]
+const KIND_COLORS = [Color("e0343c"), Color("4a4f60"), Color("f6efdc"), Color("ff9a2e"), Color("2f5fb0"), Color("6b7a3a"), Color("f2c230"), Color("f4f6fb"), Color("5b2a86"), Color("2b2f3a"), Color("3b3f9c")]
 
 export (Resource) var data setget set_data
 
@@ -31,6 +33,12 @@ var heal_to = null
 var heal_show = 0.0
 var melee_cd = 0.0
 var slide = 0.0
+var goal = Vector2.ZERO # where a chaser is heading
+var loot = 0.0 # watch charge a thief has taken
+var carrying = false
+var carry_t = 0.0
+var blink_t = 3.0 # until a magician's next vanishing act
+var gone = 0.0
 
 func _ready():
 	self.data = data
@@ -56,7 +64,7 @@ func set_data(new):
 func build():
 	rig = Rig.new()
 	add_child(rig)
-	rig.setup(KIND_NAMES[data.kind], 1.5 if data.boss else 1.0)
+	rig.setup(BOSS_RIGS[data.boss_type] if data.boss else KIND_NAMES[data.kind], 1.5 if data.boss else 1.0)
 	if data.elite:
 		rig.add_crown()
 	rig.size = 0.0
@@ -77,7 +85,10 @@ func _process(delta):
 		elif data.ai == Enums.ENEMY_AI.patrol:
 			patrol(delta)
 		elif data.ai == Enums.ENEMY_AI.chase:
-			chase(delta)
+			if data.kind == Enums.KINDS.thief:
+				thief(delta)
+			else:
+				chase(delta)
 	elif state == STATES.knock:
 		speed -= data.knock_decel * delta
 		dir_bounce()
@@ -88,6 +99,11 @@ func _process(delta):
 	self.position += dir * speed * delta * Globals.slow_factor
 	if data.kind == Enums.KINDS.medic and not dead:
 		medic(delta)
+	if data.kind == Enums.KINDS.magician and not dead:
+		vanish(delta)
+	if carrying and not dead and not Globals.world_rect.grow( - 3.0).has_point(position):
+		escape()
+		return
 	var res = Globals.push_out(self.position, 9.0)
 	if res["hit"]:
 		self.position = res["pos"]
@@ -107,11 +123,11 @@ func _process(delta):
 	animate(delta)
 	update()
 
-# Runners head straight for the player, so walk them along any cover that is in the way.
+# Runners and thieves head straight for their goal, so walk them along any cover that is in the way.
 func slide_round(normal, delta):
 	var along = normal.tangent()
 	if slide == 0.0:
-		slide = 1.0 if along.dot(Globals.player_gpos - global_position) >= 0.0 else - 1.0
+		slide = 1.0 if along.dot(goal - global_position) >= 0.0 else - 1.0
 	self.position += along * slide * speed * delta * Globals.slow_factor
 
 # Keeps enemies from standing inside each other.
@@ -130,7 +146,8 @@ func chase(delta):
 	if not p or not is_instance_valid(p) or p.dead:
 		speed = 0
 		return
-	var to = p.global_position - global_position
+	goal = p.global_position
+	var to = goal - global_position
 	dir = to.normalized()
 	if to.length() < 11.0 and melee_cd <= 0.0:
 		melee_cd = 0.8
@@ -140,6 +157,76 @@ func chase(delta):
 			Fx.puff(global_position, Globals.CYAN, 10, 0.12)
 		elif p.melee_hit():
 			knock( - dir, 1.0)
+
+# Thieves never shoot. They run in, lift charge out of the watch and make for the nearest edge.
+# Touching one during a stall, or once it is running off with the loot, catches it.
+func thief(delta):
+	melee_cd = max(0.0, melee_cd - delta)
+	var p = Globals.player
+	if not p or not is_instance_valid(p) or p.dead:
+		speed = 0
+		return
+	var near = p.global_position.distance_to(global_position) < 12.0
+	if carrying:
+		carry_t += delta
+	else:
+		goal = p.global_position
+	var to = goal - global_position
+	dir = to.normalized()
+	if not near:
+		return
+	if p.state == p.STATES.slowdown or (carrying and carry_t > 0.7):
+		Signals.emit_signal("popup", "CAUGHT!", global_position, Globals.GOLD)
+		self.hp -= hp
+	elif not carrying and melee_cd <= 0.0 and p.state == p.STATES.dodge:
+		carrying = true
+		loot = p.time * 0.6
+		p.time -= loot
+		Signals.emit_signal("popup", "ROBBED!", p.global_position, Globals.RED)
+		Sfx.play_at("steal", global_position)
+		Fx.burst(p.global_position, Globals.CYAN, 8, 120)
+		rig.pop(0.3)
+		pick_exit(p.global_position)
+
+# The way out that is close to the thief and far from the player.
+func pick_exit(from):
+	var r = Globals.world_rect
+	var best = - 9999.0
+	for way in [Vector2(r.position.x - 4, position.y), Vector2(r.end.x + 4, position.y), Vector2(position.x, r.position.y - 4), Vector2(position.x, r.end.y + 4)]:
+		var s = way.distance_to(from) - 0.6 * way.distance_to(position)
+		if s > best:
+			best = s
+			goal = way
+
+# Gone with the loot: no kill, but the spot frees up for someone else.
+func escape():
+	Signals.emit_signal("popup", "GOT AWAY", position, Globals.RED)
+	Globals.world.enemy_count -= 1
+	die(false)
+
+# Magicians shrink away to nothing and pop up somewhere else.
+func vanish(delta):
+	blink_t -= delta
+	if blink_t < 0.35:
+		gone = clamp(1.0 - blink_t / 0.35, 0.0, 1.0)
+	if blink_t > 0.0:
+		return
+	blink_t = Globals.rng.randf_range(2.8, 4.2)
+	gone = 0.0
+	appear = 0.0
+	puff_away()
+	for _i in range(20):
+		var spot = Globals.get_random_world_pos(Vector2(20, 20))
+		if spot.distance_to(Globals.player_gpos) > 60.0 and spot.distance_to(position) > 50.0:
+			position = spot
+			break
+	puff_away()
+	pick_waypoint()
+	Sfx.play_at("blink", global_position, 1.0, 0.08)
+
+func puff_away():
+	Fx.puff(global_position, Color("b98cff"), 16, 0.18)
+	Fx.burst(global_position, Color("ffcf4a"), 7, 130)
 
 func medic(delta):
 	heal_show = max(0.0, heal_show - delta)
@@ -172,7 +259,8 @@ func heal(amount):
 
 # A riot shield stops returned shots that come in from the front.
 func blocks(bullet_dir):
-	return data.kind == Enums.KINDS.shield and not dead and $Turret.dir.dot( - bullet_dir) > 0.35
+	var guarded = data.kind == Enums.KINDS.shield or (data.boss and data.boss_type == 3)
+	return guarded and not dead and $Turret.dir.dot( - bullet_dir) > 0.35
 
 func patrol(delta):
 	if wait > 0:
@@ -203,12 +291,12 @@ func animate(delta):
 	hit_flash = max(0.0, hit_flash - delta * 6.0)
 	# overshooting pop-in
 	var grow = 1.0 + 0.35 * sin(appear * PI) if appear < 1.0 else 1.0
-	rig.size = ease(appear, 0.5) * grow * (0.5 + 0.5 * fade)
+	rig.size = ease(appear, 0.5) * grow * (0.5 + 0.5 * fade) * (1.0 - gone)
 	rig.alpha = fade
 	rig.moving = speed > 1.0 and not dead
 	rig.lean_x = dir.x if speed > 1.0 else 0.0
 	if not dead:
-		rig.aim = $Turret.dir
+		rig.aim = dir if data.no_gun else $Turret.dir
 	else:
 		rig.rotation += delta * 9.0
 	rig.flash = 1.0 if dead else hit_flash
@@ -218,6 +306,13 @@ func _draw():
 	if dead or not data:
 		return
 	var prog = float(hp) / data.max_hp
+	if carrying:
+		# the stolen seconds, bobbing over the thief's head
+		var c = Vector2(0, - 27 + sin(carry_t * 9.0))
+		draw_circle(c, 5.0, Globals.INK)
+		draw_circle(c, 4.0, Globals.CYAN)
+		draw_line(c, c + Vector2(0, - 2.8), Globals.INK, 1.0)
+		draw_line(c, c + Vector2(2.0, 0.6), Globals.INK, 1.0)
 	if heal_show > 0.0 and heal_to and is_instance_valid(heal_to):
 		draw_line(Vector2(0, 2), heal_to.global_position - global_position, Color(0.25, 0.84, 0.48, heal_show * 2.0), 2.4, true)
 	if prog < 1.0 and not data.boss: # the boss has its own bar in the HUD
@@ -284,7 +379,7 @@ func die(loud = true):
 		if loud:
 			var drone = data.kind == Enums.KINDS.drone
 			Sfx.play_at("kill_drone" if drone else "kill_guard", global_position, 1.0, 0.15)
-			var color = KIND_COLORS[data.kind]
+			var color = BOSS_COLORS[data.boss_type] if data.boss else KIND_COLORS[data.kind]
 			Globals.hitstop = max(Globals.hitstop, 0.07)
 			Signals.emit_signal("shake", 2.2)
 			Fx.puff(global_position, Color(1, 1, 1), 20, 0.14)
@@ -292,7 +387,7 @@ func die(loud = true):
 			Fx.chunks(global_position, color, 9, 230, 1.2)
 			Fx.chunks(global_position, Globals.CREAM, 5, 170, 0.8)
 			Fx.splat(global_position, color, 2.2 if data.boss else 1.0)
-			if data.elite:
+			if data.elite or carrying:
 				Signals.emit_signal("drop", global_position, "random")
 			if data.boss:
 				Globals.hitstop = 0.3
@@ -302,7 +397,10 @@ func die(loud = true):
 				Fx.chunks(global_position, color, 14, 260, 1.6)
 				Fx.ring(global_position, Globals.GOLD, 10, 90, 0.5)
 				Signals.emit_signal("boss_killed", global_position)
+			if loot > 0.0 and is_instance_valid(Globals.player):
+				Globals.player.time = min(Globals.player.time + loot, Globals.player.max_time)
 			Signals.emit_signal("enemy_killed")
+			Signals.emit_signal("defeated", data)
 		
 		$Tween.stop_all()
 		$Tween.interpolate_property(self, "fade", 1.0, 0.0, 0.3, Tween.TRANS_QUAD, Tween.EASE_IN)

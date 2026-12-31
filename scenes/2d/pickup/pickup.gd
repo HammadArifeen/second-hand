@@ -7,6 +7,8 @@ const KIND_TEX = {
 	"wind": preload("res://assets/gfx/p_pk_wind.png"), 
 	"rush": preload("res://assets/gfx/p_pk_rush.png"), 
 	"magnet": preload("res://assets/gfx/p_pk_magnet.png"), 
+	"recall": preload("res://assets/gfx/p_pk_recall.png"), 
+	"armor": preload("res://assets/gfx/p_pk_armor.png"), 
 }
 
 var t = 0.0

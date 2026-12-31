@@ -42,12 +42,16 @@ var aura = 0.0
 var flash = 0.0
 var shield_ready = false
 var shield_timer = 0.0
+var slip_t = 0.0 # Slipstream burst after a near miss
+var second_used = false
 var release = false # the player asked to let time go early
 var next_tick = 0
 var beat_t = 0.0
 var ribbon = [] # recent positions, drawn as a streak while time is stalled
 const TICKS = [0.9, 0.6, 0.3] # seconds before a stall at which the watch ticks
 const GRAZE_WIND = 0.04 # share of a full watch gained by a near miss
+const BORROW_TIME = 0.14 # seconds each tag adds to a stall, per level
+const SLIP_TIME = 1.2
 const RELEASE_KEEP = 0.5 # share of the unused stall that carries over as charge
 
 var rig
@@ -101,6 +105,11 @@ func build():
 	rig = Rig.new()
 	add_child(rig)
 	rig.setup("hitman")
+	dress()
+	Records.connect("changed", self, "dress")
+
+func dress():
+	rig.set_hat("hat_" + Records.hat, Records.HATS[Records.hat])
 
 func get_bar_prog():
 	return time / max_time
@@ -133,6 +142,7 @@ func _process(delta):
 	var rdelta = Globals.real(delta)
 	rush_t = max(0.0, rush_t - rdelta)
 	magnet_t = max(0.0, magnet_t - rdelta)
+	slip_t = max(0.0, slip_t - rdelta)
 	tag_r = base_tag_r * (1.8 if magnet_t > 0.0 else 1.0)
 	update()
 	
@@ -192,7 +202,7 @@ func _process(delta):
 	dir = dir.limit_length(1.0)
 	
 	if not dead or $DieTimer.is_stopped():
-		self.position += dir * (dash_speed if state == STATES.slowdown else speed) * rdelta * (1.35 if rush_t > 0.0 else 1.0) * Globals.slow_factor
+		self.position += dir * (dash_speed if state == STATES.slowdown else speed) * rdelta * (1.35 if rush_t > 0.0 else 1.0) * (1.3 if slip_t > 0.0 else 1.0) * Globals.slow_factor
 	self.position.x = clamp(self.position.x, bounds.position.x, bounds.end.x)
 	self.position.y = clamp(self.position.y, bounds.position.y, bounds.end.y)
 	self.position = Globals.push_out(self.position, 5.0)["pos"]
@@ -244,14 +254,24 @@ func heartbeat(rdelta):
 func graze(gpos):
 	if dead or state != STATES.dodge or not $GhostBuffer.is_stopped():
 		return
-	time = min(time + max_time * GRAZE_WIND, max_time)
+	Records.on_graze()
+	time = min(time + max_time * GRAZE_WIND * (1 + Upgrades.level("shave")), max_time)
+	if Upgrades.level("slipstream") > 0:
+		slip_t = SLIP_TIME
 	Sfx.play("graze", 1.0, 0.12, 0.0, 50)
 	Fx.flash(gpos, Globals.CYAN_HI, 7, 0.16)
 	Fx.burst(global_position, Globals.CYAN_HI, 3, 90, "spark", 0.25, 0.7)
 
+# Borrowed Time: every bullet tagged buys a little more of the stall.
+func on_tag():
+	var lvl = Upgrades.level("borrowed")
+	if lvl > 0 and state == STATES.slowdown:
+		time = min(max_time, time + BORROW_TIME * lvl * max_time / BASE_CHARGE_TIME / slow_stretch)
+
 # Ends the run from the pause menu.
 func give_up():
 	if not dead:
+		second_used = true
 		hp = 1
 		self.hp = 0
 
@@ -350,6 +370,29 @@ func give(kind):
 	elif kind == "magnet":
 		magnet_t = MAGNET_TIME
 		Signals.emit_signal("popup", "MAGNET", global_position, Color("b98cff"))
+	elif kind == "armor":
+		shield_ready = true
+		Signals.emit_signal("popup", "ARMOR", global_position, Globals.GOLD)
+	elif kind == "recall":
+		recall()
+
+# Sends back every bullet in the room. During a stall it tags them instead, and they leave with the rest.
+func recall():
+	var stalled = state == STATES.slowdown
+	if not stalled:
+		Globals.tags = 0
+	var sent = []
+	for node in Globals.world.get_children():
+		if node.has_method("hurts_player") and not node.dead and node.hurts_player():
+			node.send_back()
+			sent.append(node)
+	Sfx.play("recall")
+	Fx.ring(global_position, Globals.CYAN, 8, 170, 0.45)
+	if not stalled:
+		for node in sent:
+			node.on_slowdown_over()
+		Signals.emit_signal("returned", len(sent), global_position)
+	Signals.emit_signal("popup", "RECALL", global_position + Vector2(0, 14), Globals.CYAN_HI)
 
 func _draw():
 	if dead:
@@ -366,6 +409,16 @@ func set_hp(new):
 	new = min(new, max_hp)
 	if new < hp and OS.is_debug_build() and OS.get_environment("SH_GOD") != "":
 		return
+	if new <= 0 and not dead and not second_used and Upgrades.level("second") > 0:
+		# Second Wind: back on one life with the watch full
+		second_used = true
+		new = 1
+		hp = 2
+		time = max_time
+		Signals.emit_signal("edge_spent", "second")
+		Signals.emit_signal("announce", "SECOND WIND")
+		Sfx.play("recall", 0.8)
+		Fx.ring(global_position, Globals.CYAN, 6, 120, 0.5)
 	var diff = new - hp
 	hp = new
 	
@@ -410,6 +463,8 @@ func on_reset():
 	shield_timer = 0.0
 	rush_t = 0.0
 	magnet_t = 0.0
+	slip_t = 0.0
+	second_used = false
 	self.hp = max_hp
 	dead = false
 	time = 0.0

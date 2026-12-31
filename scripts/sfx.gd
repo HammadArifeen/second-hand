@@ -3,7 +3,8 @@ extends Node
 const NAMES = ["combo", "cover_hit", "death", "hazard", "hit_enemy", "hurt", "kill_drone", "kill_guard", 
 	"pickup", "pickup_spawn", "return", "rewind", "shot_drone", "shot_pistol", "shot_shotgun", "shot_sniper", 
 	"slow_end", "slow_start", "sniper_charge", "spawn", "tag", "tick", "ui_move", "ui_select", "upgrade_open", 
-	"graze", "heartbeat", "block", "boss_intro"]
+	"graze", "heartbeat", "block", "boss_intro", 
+	"blink", "steal", "recall", "unlock", "laser", "bell", "bounce"]
 
 # Per-sound mix trim in dB, balanced from the measured loudness of each file.
 const TRIM = {"hazard": - 8.0, "kill_guard": - 5.0, "hurt": - 3.0, "hit_enemy": - 7.0, "shot_pistol": - 9.0, 
@@ -11,11 +12,13 @@ const TRIM = {"hazard": - 8.0, "kill_guard": - 5.0, "hurt": - 3.0, "hit_enemy": 
 	"return": 4.0, "slow_end": 4.0, "slow_start": - 2.0, "tag": - 3.0, "cover_hit": - 4.0, "spawn": - 8.0, 
 	"death": - 2.0, "combo": - 4.0, "pickup": - 4.0, "pickup_spawn": - 8.0, "rewind": - 6.0, "upgrade_open": - 3.0, 
 	"ui_select": 0.0, "ui_move": 0.0, "tick": - 2.0, 
-	"graze": - 9.0, "heartbeat": - 5.0, "block": - 7.0, "boss_intro": - 3.0}
+	"graze": - 9.0, "heartbeat": - 5.0, "block": - 7.0, "boss_intro": - 3.0, 
+	"blink": - 8.0, "steal": - 5.0, "recall": - 3.0, "unlock": - 4.0, "laser": - 8.0, "bell": - 7.0, "bounce": - 10.0}
 
 const POOL_SIZE = 16
 const MUSIC_DB = - 9.0
 const SILENT = - 60.0
+const AMB_DB = - 7.0 # room tone; the files are already quiet
 
 # Extra music layers, the same length as the main loop and always playing in step with it.
 const LAYERS = {
@@ -35,6 +38,9 @@ var music: AudioStreamPlayer
 var layers = {}
 var layer_vol = {}
 var duck = 0.0
+var room: AudioStreamPlayer # room tone of the current location
+var room_key = ""
+var room_vol = 0.0
 var lowpass: AudioEffectLowPassFilter
 var slow = false
 var slow_amount = 0.0
@@ -85,6 +91,10 @@ func _ready():
 	for n in layers:
 		layers[n].play()
 	AudioServer.unlock()
+	room = AudioStreamPlayer.new()
+	room.bus = "Sfx"
+	room.volume_db = SILENT
+	add_child(room)
 	Settings.connect("changed", self, "apply_volumes")
 	apply_volumes()
 	Signals.connect("slowdown_started", self, "set_slow", [true])
@@ -125,7 +135,19 @@ func _process(delta):
 		layer_vol[n] = move_toward(layer_vol[n], want[n], rdelta * 0.7)
 		layers[n].pitch_scale = pitch
 		layers[n].volume_db = max(SILENT, MUSIC_DB - 5.0 * duck + linear2db(max(0.0001, layer_vol[n])))
+	room_tone(rdelta, pitch)
 	lowpass.cutoff_hz = lerp(20000.0, 700.0, pow(max(slow_amount, duck * 0.12), 0.35))
+
+# Fades out the old location's room tone before starting the new one's.
+func room_tone(rdelta, pitch):
+	var want = Globals.env["key"] if Globals.env else ""
+	room_vol = move_toward(room_vol, 1.0 if want == room_key else 0.0, rdelta * 1.8)
+	if want != room_key and room_vol <= 0.0:
+		room_key = want
+		room.stream = load("res://assets/music/amb_" + want + ".ogg")
+		room.play(Globals.rng.randf_range(0.0, 8.0))
+	room.pitch_scale = pitch
+	room.volume_db = max(SILENT, AMB_DB - 5.0 * duck + linear2db(max(0.0001, room_vol)))
 
 # gap: minimum milliseconds between two plays of the same sound.
 func play(name, pitch = 1.0, jitter = 0.0, db = 0.0, gap = 30):

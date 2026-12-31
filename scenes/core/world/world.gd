@@ -24,7 +24,8 @@ var boss_n = 0
 var boss = null
 var decals
 var heart_base = 10.0
-const TIMED = ["wind", "rush", "magnet"]
+const TIMED = ["wind", "rush", "magnet", "recall", "armor"]
+var boss_order = [] # the four bosses, shuffled for each run
 
 var bg: Sprite
 var textures = {}
@@ -69,7 +70,10 @@ func _process(_delta):
 	if dead:
 		return
 	
-	var cap = min(max_enemies, 2) if boss_alive else max_enemies
+	# the Warden keeps two guards around, the others one
+	var cap = max_enemies
+	if boss_alive:
+		cap = min(max_enemies, 3 if boss and is_instance_valid(boss) and boss.data.boss_type == 3 else 2)
 	if enemy_count < cap and $EnemyTimer.is_stopped():
 		$EnemyTimer.start()
 
@@ -82,15 +86,24 @@ func spawn_enemy():
 		boss_alive = true
 		boss_n += 1
 		data.roll(Enums.KINDS.boss)
+		if len(boss_order) == 0:
+			boss_order = [0, 1, 2, 3]
+			boss_order.shuffle()
+		data.boss_type = boss_order.pop_front()
 		data.max_hp = 160 + 60 * boss_n
-		Signals.emit_signal("announce", "THE BOSS")
+		Signals.emit_signal("announce", Enums.BOSS_NAMES[data.boss_type])
 		Sfx.play("boss_intro")
 	else:
 		data.generate(score)
-		if data.kind == Enums.KINDS.runner and (enemy_count <= 1 or count_kind(Enums.KINDS.runner) >= 1):
+		# the ones that do not shoot need company, and one of each at a time is plenty
+		if data.no_gun and (enemy_count <= 1 or count_kind(Enums.KINDS.runner) + count_kind(Enums.KINDS.thief) >= 1):
 			data.roll(Enums.KINDS.guard)
-		if data.kind == Enums.KINDS.medic and count_kind(Enums.KINDS.medic) >= 1:
+		if data.kind in [Enums.KINDS.medic, Enums.KINDS.magician] and count_kind(data.kind) >= 1:
 			data.roll(Enums.KINDS.guard)
+		if data.kind == Enums.KINDS.thief and Records.first_time("thief"):
+			Signals.emit_signal("announce", "THIEF! CATCH IT DURING A STALL")
+		elif data.kind == Enums.KINDS.magician and Records.first_time("magician"):
+			Signals.emit_signal("announce", "A MAGICIAN: WATCH THE CURVE")
 		if score >= 15 and Globals.rng.randf() < clamp(0.12 + (score - 60) * 0.002, 0.12, 0.3):
 			data.elite = true
 			data.max_hp *= 2.0
@@ -155,6 +168,7 @@ func on_enemy_killed():
 	enemy_count -= 1
 	score += 1
 	Globals.score = score
+	Records.on_score(score)
 	if score > 200:
 		max_enemies = 6
 	elif score > 100:
@@ -235,6 +249,7 @@ func on_reset():
 	boss_alive = false
 	boss = null
 	boss_n = 0
+	boss_order = []
 	$HeartTimer.wait_time = heart_base
 	Globals.mod = Enums.MODS.none
 	$HeartTimer.start()

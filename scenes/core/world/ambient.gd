@@ -434,3 +434,88 @@ func o_docks():
 		var gy = 40.0 + k * 80.0 + sin(t * 0.7 + k * 2.0) * 18.0
 		over.draw_circle(Vector2(gx + 5, gy + 9), 2.2, Color(0, 0, 0, 0.14))
 		bird(over, Vector2(gx, gy), t * 9.0 + k * 1.3)
+
+# ---------------------------------------------------------------- museum
+func g_museum():
+	# light sliding over the glass cases
+	for x in [90.0, 250.0]:
+		var k = loop(16.0, 90.0, x)
+		if k < 34.0:
+			draw_line(Vector2(x + 5 + k, 51), Vector2(x + 1 + k, 61), Color(1, 1, 1, 0.7), 1.6, true)
+	# gems twinkling
+	for i in range(6):
+		var p = Vector2((101.0 if i < 3 else 261.0) + (i % 3) * 11.0, 55)
+		var s = max(0.0, sin(t * 2.0 + rnd[i] * 9.0) - 0.7) * 9.0
+		if s > 0.1:
+			draw_line(p - Vector2(s, 0), p + Vector2(s, 0), Color(1, 1, 1, 0.9), 0.8, true)
+			draw_line(p - Vector2(0, s), p + Vector2(0, s), Color(1, 1, 1, 0.9), 0.8, true)
+	# a security camera on the wall, and its light
+	var on = fmod(t, 1.0) < 0.5
+	for x in [120.0, 262.0]:
+		draw_circle(Vector2(x, 12), 2.2, INK)
+		draw_circle(Vector2(x, 12), 1.3, Color("ff5a4a") if on else Color("5a1c1c"))
+	# visitors wandering past the paintings
+	var n = 0
+	for x0 in SIDES:
+		for k in range(3):
+			var y = 58.0 + k * 62.0
+			var x = x0 + 29.0 + sin(t * 0.35 + rnd[n] * 9.0) * 17.0
+			person(Vector2(x, y + 156.0 * (1 if k == 2 else 0) * 0.3), PARTY[n % 4], 5.0, n * 2.1)
+			n += 1
+
+func o_museum():
+	# the night guard's torch
+	var a = t * 0.35
+	var p = Vector2(192 + cos(a) * 84.0, 128 + sin(a * 2.0) * 66.0)
+	over.draw_circle(p, 26.0, Color(1, 0.95, 0.7, 0.05))
+	over.draw_circle(p, 17.0, Color(1, 0.95, 0.7, 0.06))
+
+# ---------------------------------------------------------------- clock tower
+func gear(pos, r, teeth, a, color, hole):
+	for i in range(teeth):
+		var d = Vector2.RIGHT.rotated(a + i * TAU / teeth)
+		draw_line(pos + d * r * 0.7, pos + d * r * 1.28, INK, r * 0.62, true)
+	draw_circle(pos, r + 1.0, INK)
+	for i in range(teeth):
+		var d = Vector2.RIGHT.rotated(a + i * TAU / teeth)
+		draw_line(pos + d * r * 0.7, pos + d * r * 1.18, color, r * 0.4, true)
+	draw_circle(pos, r, color)
+	draw_circle(pos, r * 0.42, INK)
+	draw_circle(pos, r * 0.3, hole)
+
+func g_tower():
+	var wood = Color("6b4326")
+	for x in [103.0, 281.0]:
+		# cover the painted gears, then draw them turning
+		draw_rect(Rect2(x - 17, 31, 34, 26), wood)
+		gear(Vector2(x - 5, 43), 8.4, 10, t * 0.8, Color("ffcf4a"), wood)
+		gear(Vector2(x + 10, 48), 5.0, 8, - t * 1.3, Color("c3c7d2"), wood)
+	# the big hand follows the player's own watch, the small one keeps ticking
+	var p = Globals.player
+	var prog = p.get_bar_prog() if p and is_instance_valid(p) else 0.0
+	var c = Vector2(192, 136)
+	var big = Vector2.UP.rotated(prog * TAU)
+	var second = floor(t * 2.0) + min(1.0, fmod(t * 2.0, 1.0) * 6.0)
+	var small = Vector2.UP.rotated(second * TAU / 60.0)
+	draw_line(c + Vector2(2, 3), c + Vector2(2, 3) + big * 44.0, Color(0, 0, 0, 0.16), 5.0, true)
+	draw_line(c - big * 9.0, c + big * 44.0, Color("4a3628"), 4.4, true)
+	draw_line(c - small * 12.0, c + small * 48.0, Color("e0453c"), 1.6, true)
+	draw_circle(c, 5.4, INK)
+	draw_circle(c, 4.2, Color("ffcf4a"))
+	# moonlit windows with bats going by
+	for x0 in SIDES:
+		var b = loop(9.0, 60.0, x0) - 15.0
+		if b > 0.0 and b < 22.0:
+			var q = Vector2(x0 + 18.0 + b, 116 + sin(t * 3.0) * 6.0)
+			var w = sin(t * 16.0) * 2.0
+			draw_line(q, q + Vector2( - 3.4, - 1.5 + w), Color("8f9bd0"), 1.3, true)
+			draw_line(q, q + Vector2(3.4, - 1.5 + w), Color("8f9bd0"), 1.3, true)
+
+func o_tower():
+	# slow shadow of the bell frame, and dust in the moonlight
+	var a = sin(t * 0.5) * 0.12
+	over.draw_line(Vector2(192, 10), Vector2(192, 10) + Vector2.DOWN.rotated(a) * 70.0, Color(0, 0, 0.1, 0.07), 26.0, true)
+	for i in range(12):
+		var x = 66.0 + fposmod(rnd[i] * 250.0 + t * 3.0, 250.0)
+		var y = 18.0 + fposmod(rnd[i + 12] * 220.0 + t * (4.0 + rnd[i + 24] * 5.0), 220.0)
+		over.draw_circle(Vector2(x, y), 0.8, Color(0.9, 0.95, 1.0, 0.3))

@@ -10,4 +10,6 @@ const LIST = [
 	{"key": "kitchen", "title": "THE KITCHEN", "texture": "res://assets/env/kitchen.png", "accent": Color("ff9a2e"), "cover": [Rect2(80, 24, 60, 24), Rect2(280, 30, 26, 36), Rect2(152, 104, 80, 26), Rect2(100, 170, 44, 24), Rect2(250, 176, 30, 30)]},
 	{"key": "casino", "title": "THE CASINO", "texture": "res://assets/env/casino.png", "accent": Color("ffd23f"), "cover": [Rect2(148, 22, 88, 20), Rect2(96, 62, 56, 34), Rect2(232, 62, 56, 34), Rect2(90, 160, 44, 30), Rect2(250, 160, 44, 30)]},
 	{"key": "docks", "title": "THE DOCKS", "texture": "res://assets/env/docks.png", "accent": Color("7fd8ff"), "cover": [Rect2(84, 30, 70, 28), Rect2(230, 40, 28, 70), Rect2(96, 150, 28, 62), Rect2(220, 170, 70, 28), Rect2(184, 100, 18, 18)]},
+	{"key": "museum", "title": "THE MUSEUM", "texture": "res://assets/env/museum.png", "accent": Color("ffcf4a"), "cover": [Rect2(90, 48, 44, 26), Rect2(250, 48, 44, 26), Rect2(150, 112, 84, 30), Rect2(98, 176, 24, 28), Rect2(262, 176, 24, 28)]},
+	{"key": "tower", "title": "THE CLOCK TOWER", "texture": "res://assets/env/tower.png", "accent": Color("ffe27a"), "cover": [Rect2(82, 28, 42, 38), Rect2(260, 28, 42, 38), Rect2(174, 24, 36, 24), Rect2(90, 176, 22, 40), Rect2(272, 176, 22, 40)]},
 ]

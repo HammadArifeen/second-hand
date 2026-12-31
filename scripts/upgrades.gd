@@ -15,12 +15,19 @@ const DEFS = [
 	{"id": "shock", "name": "AFTERSHOCK", "desc": "RESUMING TIME\nBLASTS NEARBY FOES", "max": 2},
 	{"id": "speed", "name": "LIGHT FEET", "desc": "MOVE 12%\nFASTER", "max": 3},
 	{"id": "shield", "name": "PARADOX", "desc": "UNDO ONE HIT\nEVERY 20 SECONDS", "max": 1},
+	{"id": "ricochet", "name": "RICOCHET", "desc": "RETURNED SHOTS\nBOUNCE +1 TIME", "max": 2},
+	{"id": "shave", "name": "CLOSE SHAVE", "desc": "NEAR MISSES WIND\nTHE WATCH FASTER", "max": 2},
+	{"id": "borrowed", "name": "BORROWED TIME", "desc": "EACH TAG MAKES\nTHE STALL LONGER", "max": 2},
+	{"id": "cold", "name": "COLD SNAP", "desc": "ENEMY BULLETS\nFLY 10% SLOWER", "max": 3},
 	{"id": "glass", "name": "GLASS CANNON", "desc": "RETURNS HIT TWICE\nAS HARD. -1 MAX LIFE", "max": 1, "rare": true},
 	{"id": "greed", "name": "GREED", "desc": "PICKUPS TWICE AS OFTEN\nWATCH 15% SLOWER", "max": 1, "rare": true},
 	{"id": "overclock", "name": "OVERCLOCK", "desc": "WATCH 40% FASTER\nSTALL 25% SHORTER", "max": 1, "rare": true},
 	{"id": "vampire", "name": "LEECH", "desc": "EVERY 12TH KILL\nHEALS ONE LIFE", "max": 1, "rare": true},
+	{"id": "second", "name": "SECOND WIND", "desc": "SURVIVE ONE FATAL HIT\nWITH A FULL WATCH", "max": 1, "rare": true},
 	{"id": "swarm", "name": "SWARM", "desc": "+1 RETURN SHOT\nSTRONGER HOMING", "max": 1, "synergy": ["split", "homing"]},
 	{"id": "storm", "name": "STORM", "desc": "BIGGER AFTERSHOCK\nTHAT EATS BULLETS", "max": 1, "synergy": ["shock", "wide"]},
+	{"id": "pinball", "name": "PINBALL", "desc": "+2 BOUNCES, AND EACH\nONE HITS HARDER", "max": 1, "synergy": ["ricochet", "pierce"]},
+	{"id": "slipstream", "name": "SLIPSTREAM", "desc": "NEAR MISSES GIVE\nA BURST OF SPEED", "max": 1, "synergy": ["shave", "speed"]},
 ]
 
 var levels = {}

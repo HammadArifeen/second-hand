@@ -1,0 +1,15 @@
+[remap]
+
+importer="ogg_vorbis"
+type="AudioStreamOGGVorbis"
+path="res://.import/amb_subway.ogg-812261728bc7ed32c6d205b042c05582.oggstr"
+
+[deps]
+
+source_file="res://assets/music/amb_subway.ogg"
+dest_files=[ "res://.import/amb_subway.ogg-812261728bc7ed32c6d205b042c05582.oggstr" ]
+
+[params]
+
+loop=true
+loop_offset=0
