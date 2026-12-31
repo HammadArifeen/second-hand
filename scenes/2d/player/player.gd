@@ -42,6 +42,13 @@ var aura = 0.0
 var flash = 0.0
 var shield_ready = false
 var shield_timer = 0.0
+var release = false # the player asked to let time go early
+var next_tick = 0
+var beat_t = 0.0
+var ribbon = [] # recent positions, drawn as a streak while time is stalled
+const TICKS = [0.9, 0.6, 0.3] # seconds before a stall at which the watch ticks
+const GRAZE_WIND = 0.04 # share of a full watch gained by a near miss
+const RELEASE_KEEP = 0.5 # share of the unused stall that carries over as charge
 
 var rig
 var look = Vector2.DOWN
@@ -141,7 +148,8 @@ func _process(delta):
 			Signals.emit_signal("shake", 2.0)
 			Signals.emit_signal("slowdown_started")
 			Fx.ring(global_position, Globals.CYAN, 6, 150, 0.09)
-		elif self.state == STATES.slowdown and time == 0.0:
+		elif self.state == STATES.slowdown and (time == 0.0 or release):
+			time *= RELEASE_KEEP
 			self.state = STATES.dodge
 			rig.pop( - 0.3)
 			Signals.emit_signal("shake", 2.5 if Globals.tags > 0 else 1.5)
@@ -154,11 +162,15 @@ func _process(delta):
 			aftershock()
 			$GhostBuffer.start()
 		
+		release = false
 		if self.state == STATES.slowdown:
-			time -= delta / dash_slowdown / slow_stretch
+			# a stall always lasts BASE_CHARGE_TIME * slow_stretch real seconds, however fast the watch winds
+			time -= delta / dash_slowdown / slow_stretch * max_time / BASE_CHARGE_TIME
 		else:
 			time += delta
+			count_in()
 		time = clamp(time, 0, max_time)
+		heartbeat(rdelta)
 		
 		if Upgrades.level("shield") > 0 and not shield_ready:
 			shield_timer -= delta
@@ -176,9 +188,8 @@ func _process(delta):
 	
 	var dir = Vector2.ZERO
 	for key in key_to_dir:
-		if Input.is_action_pressed(key):
-			dir += key_to_dir[key]
-	dir = dir.normalized()
+		dir += key_to_dir[key] * Input.get_action_strength(key)
+	dir = dir.limit_length(1.0)
 	
 	if not dead or $DieTimer.is_stopped():
 		self.position += dir * (dash_speed if state == STATES.slowdown else speed) * rdelta * (1.35 if rush_t > 0.0 else 1.0) * Globals.slow_factor
@@ -199,6 +210,50 @@ func _process(delta):
 	$CollisionShape2D.shape.radius = tag_r if state == STATES.slowdown else HURT_R
 	
 	animate(dir, rdelta)
+
+# Bullets already touching the player when time stalls never "enter" the tag ring, so ask for them.
+func _physics_process(_delta):
+	if state == STATES.slowdown and not dead:
+		for area in get_overlapping_areas():
+			if area.has_method("hurts_player") and area.hurts_player():
+				area.send_back()
+
+func _unhandled_input(event):
+	if state == STATES.slowdown and not dead and event.is_action_pressed("release"):
+		release = true
+
+# The watch ticks three times just before time stalls.
+func count_in():
+	var left = max_time - time
+	if left > TICKS[0]:
+		next_tick = 0
+	elif next_tick < len(TICKS) and left <= TICKS[next_tick]:
+		Sfx.play("tick", 1.0 + 0.12 * next_tick, 0.0, 6.0)
+		next_tick += 1
+
+func heartbeat(rdelta):
+	if hp > 1 or max_hp <= 1:
+		beat_t = 0.0
+		return
+	beat_t -= rdelta
+	if beat_t <= 0.0:
+		beat_t = 1.25
+		Sfx.play("heartbeat")
+
+# A bullet went by without hitting: the scare winds the watch a little.
+func graze(gpos):
+	if dead or state != STATES.dodge or not $GhostBuffer.is_stopped():
+		return
+	time = min(time + max_time * GRAZE_WIND, max_time)
+	Sfx.play("graze", 1.0, 0.12, 0.0, 50)
+	Fx.flash(gpos, Globals.CYAN_HI, 7, 0.16)
+	Fx.burst(global_position, Globals.CYAN_HI, 3, 90, "spark", 0.25, 0.7)
+
+# Ends the run from the pause menu.
+func give_up():
+	if not dead:
+		hp = 1
+		self.hp = 0
 
 func animate(dir, rdelta):
 	if dir != Vector2.ZERO:
@@ -233,6 +288,13 @@ func animate(dir, rdelta):
 	ticks.modulate.a = aura * 0.7
 	glow.scale = Vector2(1, 1) * (tag_r + 14.0) / 16.0 * 0.25
 	glow.modulate.a = aura * 0.4
+	
+	if state == STATES.slowdown and not dead:
+		ribbon.push_front(global_position + Vector2(0, 5))
+		if len(ribbon) > 14:
+			ribbon.pop_back()
+	elif len(ribbon) > 0:
+		ribbon.pop_back()
 	
 	shield_ring.visible = shield_ready and not dead
 	shield_ring.rotation += rdelta
@@ -292,6 +354,9 @@ func give(kind):
 func _draw():
 	if dead:
 		return
+	for i in range(1, len(ribbon)):
+		var k = 1.0 - float(i) / len(ribbon)
+		draw_line(ribbon[i - 1] - global_position, ribbon[i] - global_position, Color(0.24, 0.94, 0.88, 0.45 * k), 9.0 * k, true)
 	if rush_t > 0.0:
 		draw_arc(Vector2.ZERO, 13.0, - PI / 2, - PI / 2 + TAU * rush_t / RUSH_TIME, 32, Globals.ORANGE, 1.6, true)
 	if magnet_t > 0.0:
@@ -348,3 +413,5 @@ func on_reset():
 	self.hp = max_hp
 	dead = false
 	time = 0.0
+	release = false
+	ribbon = []

@@ -71,6 +71,10 @@ func _on_Pickup_area_entered(area):
 			Sfx.play("pickup", 1.25)
 			Fx.ring(global_position, Globals.CREAM, 6, 30, 0.3)
 		else:
+			if area.hp >= area.max_hp:
+				# nothing to heal: it winds the watch instead of going to waste
+				area.time = min(area.time + area.max_time * 0.35, area.max_time)
+				Signals.emit_signal("popup", "WOUND UP", global_position, Globals.CYAN_HI)
 			area.hp += 1
 			Sfx.play("pickup")
 			Fx.ring(global_position, Globals.CREAM, 6, 26, 0.3)

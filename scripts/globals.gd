@@ -32,7 +32,12 @@ var hitstop = 0.0
 var wind = Vector2.ZERO
 var slow_factor = 1.0
 
+# Engine.time_scale as it was when this frame's delta was measured.
+var frame_scale = 1.0
+
 func _ready():
+	pause_mode = Node.PAUSE_MODE_PROCESS
+	randomize()
 	rng.randomize()
 	load_best()
 
@@ -42,9 +47,15 @@ func bad_set(_n):
 func get_player_gpos():
 	return player.global_position if player and is_instance_valid(player) else window_size / 2
 
+# Runs before every scene node, so it sees the scale the current delta was computed with.
+func _process(_delta):
+	frame_scale = Engine.time_scale
+
 # Delta that ignores slow motion, for UI and anything that should stay real-time.
+# Dividing by the live Engine.time_scale is wrong: the player changes it mid-frame, and every node
+# after it would then see a delta up to 50 times too long.
 func real(delta):
-	return delta / max(Engine.time_scale, 0.01)
+	return delta / max(frame_scale, 0.01)
 
 func set_env(i):
 	env_index = i

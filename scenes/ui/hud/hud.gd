@@ -3,6 +3,8 @@ extends Control
 const ST = preload("res://scripts/stroke_text.gd")
 const GAUGE = preload("res://scenes/ui/hud/gauge.gd")
 const CARD = preload("res://scenes/ui/hud/card.gd")
+const PAUSE_MENU = preload("res://scenes/ui/hud/pause_menu.gd")
+const PANELS = preload("res://scenes/ui/hud/panels.gd")
 const HEART = preload("res://assets/gfx/heart.png")
 const HEART_EMPTY = preload("res://assets/gfx/heart_empty.png")
 const WATCH = preload("res://assets/gfx/watch.png")
@@ -78,6 +80,12 @@ var hazard_banner
 var hazard_t = 0.0
 var popups
 
+var boss_bar
+var boss_fill
+var boss_lag
+var hint_shown = false
+var menu
+
 var picker
 var picker_dim
 var cards = []
@@ -97,6 +105,7 @@ func _ready():
 	Signals.connect("popup", self, "on_popup")
 	Signals.connect("upgrade_offer", self, "on_upgrade_offer")
 	Signals.connect("upgrade_picked", self, "rebuild_edges")
+	Signals.connect("slowdown_started", self, "on_slowdown_started")
 	Board.connect("changed", self, "on_board_changed")
 	build()
 	on_env_changed()
@@ -117,6 +126,10 @@ func dim(parent, alpha):
 	return rect
 
 func build():
+	var panels = Node2D.new()
+	panels.set_script(PANELS)
+	add_child(panels)
+	
 	# left column
 	text(self, "LIVES", 4, MUTED, Vector2(6, 20))
 	for i in range(MAX_HEARTS):
@@ -148,6 +161,16 @@ func build():
 	text(self, "LOCATION", 3.5, MUTED, Vector2(355, 222), 1)
 	env_text = text(self, "", 4, Globals.CREAM, Vector2(355, 230), 1)
 	
+	# boss health, along the top edge of the arena
+	boss_bar = Node2D.new()
+	boss_bar.visible = false
+	add_child(boss_bar)
+	bar(boss_bar, Rect2(86, 4, 179, 9), Globals.INK)
+	bar(boss_bar, Rect2(121, 6, 142, 5), Color("3a3f4c"))
+	boss_lag = bar(boss_bar, Rect2(121, 6, 142, 5), Globals.CREAM)
+	boss_fill = bar(boss_bar, Rect2(121, 6, 142, 5), Color("a045e0"))
+	text(boss_bar, "BOSS", 4.5, Globals.GOLD, Vector2(100, 6.4), 1, 0.17)
+	
 	# floating text
 	popups = Node2D.new()
 	add_child(popups)
@@ -167,12 +190,14 @@ func build():
 	text(title_logo, "DODGE IN REAL TIME.", 5, Globals.CREAM, Vector2(CX, 116), 1)
 	text(title_logo, "WHEN YOUR WATCH FILLS, TIME STALLS.", 5, Globals.CREAM, Vector2(CX, 128), 1)
 	text(title_logo, "TOUCH BULLETS TO SEND THEM BACK.", 5, Globals.CYAN, Vector2(CX, 140), 1)
+	text(title_logo, "NEAR MISSES WIND IT FASTER.  SPACE LETS GO EARLY.", 3.8, MUTED.linear_interpolate(Globals.CREAM, 0.4), Vector2(CX, 153), 1)
 	title_board = Node2D.new()
 	title.add_child(title_board)
 	text(title_board, "LEADERBOARD", 10, Globals.CREAM, Vector2(CX, 24), 1, 0.16)
 	title_boards = boards(title_board, 50, 8, 12.0)
 	title_prompt = text(title, "WASD OR ARROW KEYS TO BEGIN", 5.5, Globals.CREAM, Vector2(CX, 172), 1, 0.17)
 	title_name = text(title, "", 4.2, MUTED, Vector2(CX, 194), 1)
+	text(title, "ESC FOR OPTIONS", 3.6, MUTED, Vector2(CX, 206), 1)
 	text(title, "MADE BY XENOTYPE  -  XENOTYPE.ITCH.IO", 3.6, MUTED, Vector2(CX, 226), 1)
 	
 	# game over
@@ -205,12 +230,25 @@ func build():
 	picker_dim = dim(picker, 0.68)
 	text(picker, "PICK YOUR EDGE", 9, Globals.CREAM, Vector2(CX, 40), 1, 0.16)
 	text(picker, "A / D TO CHOOSE  -  SPACE TO CONFIRM  -  OR PRESS 1 2 3", 3.6, MUTED, Vector2(CX, 200), 1)
+	
+	menu = Node2D.new()
+	menu.set_script(PAUSE_MENU)
+	add_child(menu)
+
+func bar(parent, rect, color):
+	var r = ColorRect.new()
+	r.rect_position = rect.position
+	r.rect_size = rect.size
+	r.color = color
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(r)
+	return r
 
 func _process(delta):
 	var rdelta = Globals.real(delta)
 	t += rdelta
 	
-	if tut and not picker_open and not naming:
+	if tut and not picker_open and not naming and not menu.open:
 		for key in ["up", "down", "left", "right"]:
 			if Input.is_action_just_pressed(key):
 				tut = false
@@ -253,6 +291,8 @@ func _process(delta):
 			status_text.text = "WINDING"
 			status_text.color = MUTED
 	
+	update_boss_bar(rdelta)
+	
 	kills_num.text = "%03d" % Globals.score
 	if Globals.score > shown_score:
 		kills_punch = 1.0
@@ -290,6 +330,37 @@ func _process(delta):
 		picker.modulate.a = min(1.0, picker_t * 6.0)
 		for i in range(len(cards)):
 			cards[i].position.y = 122 + max(0.0, 1.0 - (picker_t - i * 0.06) * 5.0) * 30.0
+		if Input.is_action_just_pressed("left"):
+			move_selection( - 1)
+		elif Input.is_action_just_pressed("right"):
+			move_selection(1)
+
+func update_boss_bar(rdelta):
+	var boss = Globals.world.boss if Globals.world and is_instance_valid(Globals.world) else null
+	var on = boss != null and is_instance_valid(boss) and boss.is_inside_tree() and not boss.dead
+	boss_bar.visible = on and not tut
+	if not on:
+		boss_lag.rect_size.x = 142.0
+		return
+	var w = 142.0 * clamp(float(boss.hp) / boss.data.max_hp, 0.0, 1.0)
+	boss_fill.rect_size.x = w
+	# a pale strip shows the damage just dealt, then catches up
+	boss_lag.rect_size.x = max(w, boss_lag.rect_size.x - rdelta * 45.0)
+
+# First stall of a player who has never scored: say what to do with it.
+func on_slowdown_started():
+	if not hint_shown and Globals.best == 0:
+		on_announce("TOUCH THE BULLETS!")
+	hint_shown = true
+
+func can_pause():
+	return not picker_open and not naming and not menu.open and not get_tree().paused
+
+# Losing the window mid-run pauses instead of letting the player die unseen.
+func _notification(what):
+	if what == MainLoop.NOTIFICATION_WM_FOCUS_OUT and menu and Globals.player and is_instance_valid(Globals.player):
+		if not tut and not Globals.player.dead and can_pause():
+			menu.show_menu(true)
 
 func rebuild_edges(_id = null):
 	for c in edges.get_children():
@@ -469,6 +540,8 @@ func name_input(event):
 	if not (event is InputEventKey and event.pressed):
 		return
 	get_tree().set_input_as_handled()
+	if event.echo and event.scancode != KEY_BACKSPACE:
+		return
 	if event.scancode in [KEY_ENTER, KEY_KP_ENTER]:
 		close_namer(true)
 	elif event.scancode == KEY_ESCAPE:
@@ -520,6 +593,11 @@ func on_upgrade_offer():
 	get_tree().paused = true
 	Sfx.play("upgrade_open")
 
+func move_selection(step):
+	selected = int(clamp(selected + step, 0, len(cards) - 1))
+	Sfx.play("ui_move")
+	update_selection()
+
 func update_selection():
 	for i in range(len(cards)):
 		cards[i].selected = i == selected
@@ -542,12 +620,23 @@ func _input(event):
 	if naming:
 		name_input(event)
 		return
+	if menu.open:
+		menu.handle(event)
+		get_tree().set_input_as_handled()
+		return
+	if event.is_action_pressed("pause") and can_pause():
+		menu.show_menu(not tut and not Globals.player.dead)
+		get_tree().set_input_as_handled()
+		return
 	if tut and not picker_open and event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_N:
 		open_namer("", false)
 		return
 	if not picker_open:
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventJoypadButton and event.is_action_pressed("release"):
+		pick(selected)
+		get_tree().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.scancode in [KEY_1, KEY_KP_1]:
 			pick(0)
 		elif event.scancode in [KEY_2, KEY_KP_2]:
@@ -556,14 +645,7 @@ func _input(event):
 			pick(2)
 		elif event.scancode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
 			pick(selected)
-		elif event.is_action("left"):
-			selected = max(0, selected - 1)
-			Sfx.play("ui_move")
-			update_selection()
-		elif event.is_action("right"):
-			selected = min(len(cards) - 1, selected + 1)
-			Sfx.play("ui_move")
-			update_selection()
+		get_tree().set_input_as_handled() # so SPACE here does not also end a stall
 	elif event is InputEventMouseMotion or event is InputEventMouseButton:
 		var m = get_global_mouse_position()
 		for i in range(len(cards)):

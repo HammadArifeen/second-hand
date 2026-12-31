@@ -160,7 +160,7 @@ func run_subway(_delta):
 	sprite.position = Vector2(x, 128)
 	sprite.visible = true
 	if int(t * 20.0) % 3 == 0:
-		Signals.emit_signal("shake", 1.2)
+		Signals.emit_signal("shake", 1.0)
 	zone = Rect2(x - 150, 108, 300, 40).clip(Globals.world_rect)
 	strike(funcref(self, "in_zone"), 40.0)
 	if x > 570.0:
@@ -226,7 +226,7 @@ func run_docks(_delta):
 		zone_c = spots[0]
 		zone_r = 17.0
 		strike(funcref(self, "in_circle"), 40.0)
-		Sfx.play("kill_drone", 0.7, 0.1)
+		Sfx.play_at("kill_drone", zone_c, 0.7, 0.1)
 		Signals.emit_signal("shake", 3.5)
 		Fx.puff(zone_c, Color(1, 1, 1), 24, 0.16)
 		Fx.chunks(zone_c, Color("c98a4e"), 12, 240, 1.3)

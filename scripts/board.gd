@@ -17,10 +17,16 @@ const WEEK = 604800
 const MONDAY = 345600 # the first Monday after the Unix epoch
 const NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-"
 const MAX_NAME = 10
+const MAX_TRIES = 5 # then leave it queued for the next launch or the next score
+const RETRY_TIME = 32.0 # just over the 30 seconds the server makes an entry rest between writes
 
 var player_name = ""
 var id = ""
 var sent = {} # board -> best score this install has sent there
+var queue = {} # board -> score still waiting to reach the server; saved, so it survives a restart
+var sending = {} # boards with a write in flight
+var retry: Timer
+var tries = 0
 
 var week = [] # [{name, score, me}] best first
 var alltime = []
@@ -32,8 +38,15 @@ var pending = 0
 
 func _ready():
 	pause_mode = Node.PAUSE_MODE_PROCESS
+	retry = Timer.new()
+	retry.one_shot = true
+	retry.wait_time = RETRY_TIME
+	add_child(retry)
+	retry.connect("timeout", self, "flush")
 	load_cfg()
-	refresh()
+	flush()
+	if pending == 0:
+		refresh()
 
 # ---------------------------------------------------------------- time
 func week_key():
@@ -70,6 +83,11 @@ func load_cfg():
 	for k in [week_key(), all_key()]:
 		if typeof(saved) == TYPE_DICTIONARY and saved.has(k):
 			sent[k] = int(saved[k])
+	var waiting = cfg.get_value("player", "queue", {})
+	queue = {}
+	for k in [week_key(), all_key()]:
+		if typeof(waiting) == TYPE_DICTIONARY and waiting.has(k):
+			queue[k] = int(waiting[k])
 	if id.length() != 16:
 		var rng = RandomNumberGenerator.new()
 		rng.randomize()
@@ -83,6 +101,7 @@ func save_cfg():
 	cfg.set_value("player", "id", id)
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "sent", sent)
+	cfg.set_value("player", "queue", queue)
 	cfg.save(save_path())
 
 static func clean_name(raw):
@@ -97,10 +116,12 @@ func set_player_name(raw):
 	if n == "" or n == player_name:
 		return
 	player_name = n
-	save_cfg()
 	# put the new name on boards this install is already on (an equal score is allowed through)
 	for board in sent.keys():
-		send(board, sent[board])
+		queue[board] = max(queue.get(board, 0), sent[board])
+	save_cfg()
+	tries = 0
+	flush()
 	if pending == 0:
 		refresh()
 
@@ -109,9 +130,23 @@ func submit(score):
 	if player_name != "" and score > 0:
 		for board in [week_key(), all_key()]:
 			if score > sent.get(board, 0):
-				send(board, score)
+				queue[board] = max(queue.get(board, 0), score)
+		save_cfg()
+		tries = 0
+		flush()
 	if pending == 0:
 		refresh()
+
+# Sends whatever is waiting. A write that fails (offline, or refused by the 30 second rule) stays
+# queued and is tried again later, so a score is never lost.
+func flush():
+	if player_name == "":
+		return
+	for board in queue.keys():
+		if board != week_key() and board != all_key():
+			queue.erase(board) # that week is over
+		elif not sending.has(board):
+			send(board, queue[board])
 
 # Writes go through commit so the server stamps its own clock into t; the rules use it to
 # refuse a second write to the same entry within 30 seconds.
@@ -127,7 +162,15 @@ func send(board, score):
 		},
 		"updateTransforms": [{"fieldPath": "t", "setToServerValue": "REQUEST_TIME"}],
 	}]}
-	call_request(COMMIT, HTTPClient.METHOD_POST, to_json(body), ["send", board, score])
+	sending[board] = true
+	if not call_request(COMMIT, HTTPClient.METHOD_POST, to_json(body), ["send", board, score, player_name]):
+		sending.erase(board)
+		try_later()
+
+func try_later():
+	if retry.is_stopped() and tries < MAX_TRIES:
+		tries += 1
+		retry.start()
 
 func refresh():
 	call_request(BASE + week_key() + "?orderBy=score%20desc&pageSize=" + str(FETCH), HTTPClient.METHOD_GET, "", ["list", "week", 0])
@@ -142,8 +185,9 @@ func call_request(url, method, body, what):
 	if req.request(url, headers, true, method, body) != OK:
 		req.queue_free()
 		on_failed()
-		return
+		return false
 	pending += 1
+	return true
 
 func on_failed():
 	if status != "ok":
@@ -155,9 +199,16 @@ func on_done(result, code, _headers, body, req, what):
 	pending -= 1
 	var ok = result == HTTPRequest.RESULT_SUCCESS and code == 200
 	if what[0] == "send":
+		var board = what[1]
+		sending.erase(board)
 		if ok:
-			sent[what[1]] = max(sent.get(what[1], 0), what[2])
+			sent[board] = max(sent.get(board, 0), what[2])
+			# keep it queued if a better score or a new name came in while this was on its way
+			if min(queue.get(board, 0), MAX_SCORE) <= what[2] and what[3] == player_name:
+				queue.erase(board)
 			save_cfg()
+		if len(queue) > 0:
+			try_later()
 		if pending == 0:
 			refresh()
 		return

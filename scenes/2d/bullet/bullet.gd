@@ -40,7 +40,13 @@ var kind = ""
 
 var sprite: Sprite
 var born = 0.0
-var trail = 0.0
+var streak = [] # recent positions of a returned bullet
+var near = 1000.0 # closest it has come to the player
+var grazed = false
+var aim_end = null # while tagged: where the return will land
+var aim_blocked = false
+var aim_t = 0.0
+const GRAZE_R = 11.0
 
 func _ready():
 	Signals.connect("game_over", self, "die")
@@ -102,13 +108,15 @@ func _process(delta):
 			die()
 			return
 		if Globals.in_cover(global_position, - 1.0):
-			Sfx.play("cover_hit", 1.0, 0.25, 0.0, 40)
+			Sfx.play_at("cover_hit", global_position, 1.0, 0.25, 0.0, 40)
 			die()
 			return
 	
 	self.position = real_pos
 	if mod == Enums.MODS.wavy and state == STATES.shot_enemy:
-		self.position += Vector2(0, wave_len) * sin(TAU * time)
+		self.position += dir.tangent() * wave_len * sin(TAU * time)
+	if state == STATES.shot_enemy and not grazed:
+		check_graze()
 	
 	$CollisionShape2D.scale = size / 16.0
 	$CollisionShape2D.rotation = dir.angle()
@@ -118,6 +126,11 @@ func _process(delta):
 		sprite.rotation = 0.0
 		var pulse = 1.0 + 0.14 * sin(OS.get_ticks_msec() * 0.02)
 		sprite.scale = Vector2(0.25, 0.25) * pulse * (1.0 + 0.8 * (1.0 - born))
+		aim_t -= Globals.real(delta)
+		if aim_t <= 0.0:
+			aim_t = 0.12
+			trace_return()
+		update()
 	else:
 		born = min(1.0, born + delta * 9.0)
 		sprite.rotation = dir.angle()
@@ -125,15 +138,61 @@ func _process(delta):
 		var k = 0.25 * (1.0 + 0.7 * (1.0 - born))
 		if state == STATES.shot_player:
 			sprite.scale = Vector2(k * 1.45, k * 0.85)
-			trail -= delta
-			if trail <= 0.0:
-				trail = 0.022
-				Fx.puff(global_position - dir * 4.0, Globals.CYAN, 2.4, 0.16)
+			streak.push_front(global_position)
+			if len(streak) > 9:
+				streak.pop_back()
+			update()
 		else:
 			sprite.scale = Vector2(k * (1.1 + wob), k * (1.0 - wob))
 		if mod == Enums.MODS.wide and state == STATES.shot_enemy:
 			sprite.rotation += PI / 2
 			sprite.scale *= 1.2
+
+# Counts once the bullet has started moving away again, so only real misses score.
+func check_graze():
+	var d = global_position.distance_to(Globals.player_gpos)
+	if d < near:
+		near = d
+	elif near < GRAZE_R and d > near + 0.5:
+		grazed = true
+		if Globals.player and is_instance_valid(Globals.player):
+			Globals.player.graze(global_position)
+
+# Where this bullet will go when time resumes, stopping at the first cover in the way.
+func trace_return():
+	aim_blocked = false
+	if sender and is_instance_valid(sender):
+		aim_end = sender.global_position
+	else:
+		aim_end = global_position - dir * 40.0
+	var step = global_position.direction_to(aim_end) * 5.0
+	var p = global_position
+	for _i in range(int(global_position.distance_to(aim_end) / 5.0)):
+		p += step
+		if Globals.in_cover(p, - 1.0):
+			aim_end = p
+			aim_blocked = true
+			return
+
+func _draw():
+	if dead:
+		return
+	if state == STATES.shot_player:
+		for i in range(1, len(streak)):
+			var k = 1.0 - float(i) / len(streak)
+			draw_line(streak[i - 1] - global_position, streak[i] - global_position, Color(0.24, 0.94, 0.88, 0.75 * k), 5.0 * k + 0.5, true)
+	elif state == STATES.idle and aim_end:
+		# marching dashes toward whoever fired it; grey with a cross if cover is in the way
+		var to = aim_end - global_position
+		var n = to.normalized()
+		var c = Color(0.75, 0.8, 0.88, 0.75) if aim_blocked else Color(0.45, 1.0, 0.94, 0.95)
+		var at = 5.0 + fposmod(OS.get_ticks_msec() * 0.018, 7.0)
+		while at < to.length():
+			draw_line(n * at, n * min(at + 3.6, to.length()), c, 1.5, true)
+			at += 7.0
+		if aim_blocked:
+			draw_line(to + Vector2( - 2, - 2), to + Vector2(2, 2), c, 1.2, true)
+			draw_line(to + Vector2(2, - 2), to + Vector2( - 2, 2), c, 1.2, true)
 
 func steer(delta):
 	var best = null
@@ -156,6 +215,8 @@ func send_back(_ignore = null):
 		Sfx.play("tag", 0.85 + min(Globals.tags, 14) * 0.045, 0.02, 0.0, 20)
 		state = STATES.idle
 		born = 0.0
+		real_pos = position # a wavy bullet is off its straight path; keep it where it was touched
+		sprite.modulate = Color(1, 1, 1) # a bomb may be mid-blink
 		sprite.texture = TEX_TAG
 		Fx.ring(global_position, Globals.CYAN, 2, 12, 0.035)
 		Signals.emit_signal("tagged", global_position)
@@ -188,7 +249,8 @@ func burst():
 		Signals.emit_signal("spawn", b, global_position)
 	Fx.puff(global_position, Globals.ORANGE, 18, 0.16)
 	Fx.chunks(global_position, Color("2b2f3a"), 6, 160, 0.9)
-	Sfx.play("shot_shotgun", 1.3, 0.1)
+	Sfx.play_at("shot_shotgun", global_position, 1.3, 0.1)
+	Fx.splat(global_position, Color("20222c"), 1.3)
 	Signals.emit_signal("shake", 1.5)
 	die()
 
@@ -201,7 +263,8 @@ func blast(first):
 	Fx.puff(global_position, Globals.ORANGE, radius * 0.8, 0.2)
 	Fx.ring(global_position, Globals.ORANGE, 8, radius, 0.3, false)
 	Fx.chunks(global_position, Color("ff4a3a"), 8, 220, 1.1)
-	Sfx.play("kill_drone", 0.8, 0.1)
+	Sfx.play_at("kill_drone", global_position, 0.8, 0.1)
+	Fx.splat(global_position, Color("20222c"), 1.3)
 	Signals.emit_signal("shake", 2.5)
 
 func hurts_player():
@@ -223,7 +286,7 @@ func _on_Bullet_area_entered(area):
 	if state == STATES.shot_player and area.is_in_group("enemy") and not hit_list.has(area) and not area.dead:
 		hit_list.append(area)
 		if area.blocks(dir):
-			Sfx.play("cover_hit", 1.25, 0.1)
+			Sfx.play_at("block", global_position, 1.0, 0.08)
 			Fx.puff(global_position, Color(0.75, 0.9, 1.0), 9, 0.1)
 			Fx.chunks(global_position, Color("5d8fe0"), 3, 120, 0.6)
 			die()

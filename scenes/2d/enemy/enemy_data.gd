@@ -158,15 +158,51 @@ func roll(new_kind):
 		fire_time = rng.randf_range(0.2, 0.4)
 		reload_time = rng.randf_range(0.5, 2.0)
 
-func generate(min_power, max_power, score = 0):
+# How often each kind turns up relative to the others. Guards thin out as a run goes on.
+func pick_weighted(kinds, score):
+	var weights = []
+	var total = 0.0
+	for k in kinds:
+		var w = 1.0
+		if k == Enums.KINDS.guard:
+			w = lerp(3.0, 0.8, clamp(score / 60.0, 0.0, 1.0))
+		elif k == Enums.KINDS.drone:
+			w = 1.3
+		elif k == Enums.KINDS.medic:
+			w = 0.6
+		weights.append(w)
+		total += w
+	var r = Globals.rng.randf() * total
+	for i in range(len(kinds)):
+		r -= weights[i]
+		if r <= 0.0:
+			return kinds[i]
+	return kinds[-1]
+
+const STATS = ["size", "max_hp", "run_speed", "ai", "mode", "bullets_per_fire", "ammo", "spread_angle", 
+	"rot_speed", "fire_time", "reload_time", "bullet_speed", "no_gun", "boss", "kind"]
+
+# Picks a kind first, then rolls that kind a few times and keeps a stronger or weaker roll to match
+# the score. (Filtering all kinds by one power range left only drones able to pass it past ~40 kills.)
+func generate(score = 0):
 	var forced = OS.get_environment("SH_KIND")
 	if OS.is_debug_build() and forced != "":
 		roll(int(forced))
 		return self
-	var kinds = available_kinds(score)
-	for _i in range(100):
-		roll(kinds[Globals.rng.randi() % len(kinds)])
-		var power = get_power()
-		if power > min_power and power < max_power:
-			return self
+	var new_kind = pick_weighted(available_kinds(score), score)
+	var rolls = []
+	for _i in range(5):
+		roll(new_kind)
+		var saved = {"power": get_power()}
+		for s in STATS:
+			saved[s] = get(s)
+		rolls.append(saved)
+	rolls.sort_custom(self, "weaker")
+	var want = clamp(score / 90.0, 0.0, 1.0) * (len(rolls) - 1) + Globals.rng.randf_range( - 1.0, 1.0)
+	var chosen = rolls[int(clamp(round(want), 0, len(rolls) - 1))]
+	for s in STATS:
+		set(s, chosen[s])
 	return self
+
+func weaker(a, b):
+	return a["power"] < b["power"]

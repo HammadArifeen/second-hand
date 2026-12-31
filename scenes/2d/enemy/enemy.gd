@@ -30,6 +30,7 @@ var heal_t = 2.0
 var heal_to = null
 var heal_show = 0.0
 var melee_cd = 0.0
+var slide = 0.0
 
 func _ready():
 	self.data = data
@@ -92,12 +93,36 @@ func _process(delta):
 		self.position = res["pos"]
 		if data.ai == Enums.ENEMY_AI.patrol and state == STATES.attack:
 			pick_waypoint()
+		elif data.ai == Enums.ENEMY_AI.chase and state == STATES.attack:
+			slide_round(res["normal"], delta)
 		else:
 			dir = dir.bounce(res["normal"])
+	
+	if res["hit"] == false:
+		slide = 0.0
+	if not dead:
+		spread_out(delta)
 	
 	$CollisionShape2D.scale = size / 16.0
 	animate(delta)
 	update()
+
+# Runners head straight for the player, so walk them along any cover that is in the way.
+func slide_round(normal, delta):
+	var along = normal.tangent()
+	if slide == 0.0:
+		slide = 1.0 if along.dot(Globals.player_gpos - global_position) >= 0.0 else - 1.0
+	self.position += along * slide * speed * delta * Globals.slow_factor
+
+# Keeps enemies from standing inside each other.
+func spread_out(delta):
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e == self or not is_instance_valid(e) or e.dead:
+			continue
+		var away = global_position - e.global_position
+		var d = away.length()
+		if d < 15.0 and d > 0.01:
+			self.position += away / d * (15.0 - d) * min(1.0, delta * 5.0)
 
 func chase(delta):
 	melee_cd = max(0.0, melee_cd - delta)
@@ -138,7 +163,7 @@ func medic(delta):
 		heal_to = best
 		heal_show = 0.4
 		rig.shoot()
-		Sfx.play("pickup", 1.5, 0.05, - 8.0)
+		Sfx.play_at("pickup", global_position, 1.5, 0.05, - 8.0)
 
 func heal(amount):
 	hp = min(data.max_hp, hp + amount)
@@ -195,14 +220,11 @@ func _draw():
 	var prog = float(hp) / data.max_hp
 	if heal_show > 0.0 and heal_to and is_instance_valid(heal_to):
 		draw_line(Vector2(0, 2), heal_to.global_position - global_position, Color(0.25, 0.84, 0.48, heal_show * 2.0), 2.4, true)
-	if prog < 1.0 or data.boss:
-		var w = 36.0 if data.boss else 14.0
-		if data.boss:
-			draw_set_transform(Vector2(0, - 18), 0, Vector2(1, 1))
+	if prog < 1.0 and not data.boss: # the boss has its own bar in the HUD
+		var w = 14.0
 		draw_rect(Rect2( - w / 2 - 1, - 27, w + 2, 4.0), Globals.INK)
 		draw_rect(Rect2( - w / 2, - 26, w, 2.0), Color("3a3f4c"))
-		draw_rect(Rect2( - w / 2, - 26, w * prog, 2.0), Globals.GOLD if data.boss or data.elite else Globals.ORANGE)
-		draw_set_transform(Vector2.ZERO, 0, Vector2(1, 1))
+		draw_rect(Rect2( - w / 2, - 26, w * prog, 2.0), Globals.GOLD if data.elite else Globals.ORANGE)
 	var charge = $Turret.get_charge()
 	if charge > 0.0:
 		var d = $Turret.dir
@@ -250,7 +272,9 @@ func set_hp(new):
 	elif diff < 0:
 		hit_flash = 1.0
 		rig.hit()
-		Sfx.play("hit_enemy", 1.0, 0.2)
+		if data.boss and hp < data.max_hp * 0.5:
+			$Turret.enrage()
+		Sfx.play_at("hit_enemy", global_position, 1.0, 0.2)
 
 func die(loud = true):
 	if not dead:
@@ -259,7 +283,7 @@ func die(loud = true):
 		$Turret.queue_free()
 		if loud:
 			var drone = data.kind == Enums.KINDS.drone
-			Sfx.play("kill_drone" if drone else "kill_guard", 1.0, 0.15)
+			Sfx.play_at("kill_drone" if drone else "kill_guard", global_position, 1.0, 0.15)
 			var color = KIND_COLORS[data.kind]
 			Globals.hitstop = max(Globals.hitstop, 0.07)
 			Signals.emit_signal("shake", 2.2)
@@ -267,6 +291,7 @@ func die(loud = true):
 			Fx.ring(global_position, Color(1, 1, 1), 8, 34, 0.25, false)
 			Fx.chunks(global_position, color, 9, 230, 1.2)
 			Fx.chunks(global_position, Globals.CREAM, 5, 170, 0.8)
+			Fx.splat(global_position, color, 2.2 if data.boss else 1.0)
 			if data.elite:
 				Signals.emit_signal("drop", global_position, "random")
 			if data.boss:

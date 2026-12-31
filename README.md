@@ -6,15 +6,19 @@ Made by Xenotype - https://xenotype.itch.io
 
 ## Play
 
-- Move: WASD or arrow keys
+- Move: WASD, arrow keys or a gamepad stick
+- End a time stall early: Space or gamepad A. Half of the unused time carries over to the next wind
+- Pause and options (music, sound, screen shake): Esc, P or Start
 - Upgrade picker: A/D + Space, 1/2/3, or the mouse
 - Leaderboard name: N on the title screen
 
 ## What's in it
 
 - Eight environments picked at random each run, each with its own cover layout, background life and hazard
-- Nine enemy types plus elites and a boss every 25 kills
+- Eight enemy types plus elites and a boss every 25 kills, which turns furious below half health
+- Near misses wind the watch a little faster
 - 17 upgrades including rare cards and synergies, offered every 10 kills
+- Music that adds drums as the kills mount and a separate layer for bosses
 - Timed pickups: Full Wind, Rush and Magnet
 - Online leaderboard with a weekly board and an all-time board; gold, silver and bronze medals for the top three
 

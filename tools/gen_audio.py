@@ -15,7 +15,7 @@ import numpy as np
 
 SR = 44100
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SFX_DIR = os.path.join(ROOT, "assets", "sfx2")
+SFX_DIR = os.path.join(ROOT, "assets", "sfx")
 MUSIC_DIR = os.path.join(ROOT, "assets", "music")
 MUSIC_OGG = os.path.join(MUSIC_DIR, "music_loop.ogg")
 rng = np.random.default_rng(1947)
@@ -647,6 +647,132 @@ def build_music():
     return out
 
 
+# ------------------------------------------------------------ LATER ADDITIONS
+# Everything below runs after the original sounds and music. The generator shares one random stream,
+# so adding anything earlier would change every sound that follows it.
+def sfx_graze():
+    d = 0.16
+    t = tt(d)
+    env = np.sin(np.pi * np.minimum(1, t / d) ** 0.6) ** 2
+    air = fftfilt(noise(d), 2500, 8000) * env
+    zip_ = np.sin(sweep(2600, 1300, d)) * env
+    x = mix(d, (0, air, 1.0), (0, zip_, 0.25), (0.03, glass(2637, 0.03, 0.12), 0.25))
+    return finalize(x, d, -6.0)
+
+
+def sfx_heartbeat():
+    d = 0.42
+    x = mix(d, (0, thump(95, 48, 0.055, 0.25), 1.0), (0.17, thump(80, 42, 0.07, 0.25), 0.8),
+            (0, fftfilt(noise(0.08), 60, 260) * dec(0.08, 0.02), 0.4))
+    # a little drive so it still reads on small speakers
+    return finalize(fftfilt(sat(x, 2.2), hi=900), d, fade_out=0.08)
+
+
+def sfx_block():
+    d = 0.26
+    clang = sum(a * ping(f, k, d) for f, a, k in
+                ((740, 1, .05), (1193, .8, .045), (1871, .6, .035), (2963, .4, .02), (4410, .2, .012)))
+    x = mix(d, (0, clang, 0.5), (0, click(0.02, 1500, 7000, 0.003), 0.8), (0, thump(240, 110, 0.02, 0.1), 0.7))
+    return finalize(rev(x, 0.05, 0.2, 500, 5000), d, fade_out=0.05)
+
+
+def sfx_boss_intro():
+    d = 1.3
+    t = tt(1.1)
+    x = [(0, thump(90, 36, 0.3, 1.0, 0.08), 1.0), (0, click(0.05, 400, 3000, 0.01), 0.4)]
+    for m, g in ((26, 1.0), (38, 0.8), (39, 0.35), (45, 0.5)):   # low D with a sour E flat on top
+        f = mtof(m) * (1 + 0.004 * np.sin(TAU * 5 * t))
+        ph = TAU * np.cumsum(f) / SR
+        s = sum(np.sin(k * ph) / k ** 0.8 * np.exp(-t * k / 1.6) for k in range(1, 10))
+        x.append((0.0, s * np.minimum(1, t / 0.03) * np.exp(-t / 0.5), 0.22 * g))
+    return finalize(rev(fftfilt(sat(mix(d, *x), 1.6), hi=2600), 0.22, 0.3, 150, 2500), d, fade_out=0.25)
+
+
+EXTRA_SFX = [("graze", sfx_graze), ("heartbeat", sfx_heartbeat), ("block", sfx_block),
+             ("boss_intro", sfx_boss_intro)]
+
+# Two layers the game fades in over music_loop.ogg: "drive" as kills mount up, "boss" while a boss
+# is alive. They follow the same 16 bars and must stay exactly N_LOOP long to keep in step.
+ROOTS = [38, 38, 34, 33, 38, 38, 34, 33, 38, 43, 34, 33, 38, 43, 40, 33]
+TONES = [(62, 65, 69), (62, 65, 69), (58, 62, 65), (57, 61, 64), (62, 65, 69), (62, 65, 69), (58, 62, 65),
+         (57, 61, 64), (62, 65, 69), (58, 62, 67), (58, 62, 65), (57, 61, 64), (62, 65, 69), (58, 62, 67),
+         (58, 62, 64), (57, 61, 64)]
+
+
+def finish_layer(bus, peak):
+    out = np.tanh(bus.fold() * 1.1)
+    for c in range(2):
+        out[c] = fftfilt(out[c], lo=28, circular=True)
+    out -= out.mean(axis=1, keepdims=True)
+    return out * 10 ** (peak / 20) / np.max(np.abs(out))
+
+
+def build_drive():
+    b = Bus()
+    hat = fftfilt(noise(0.05), 5000, 11000) * dec(0.05, 0.012)
+    open_hat = fftfilt(noise(0.2), 4500, 10000) * dec(0.2, 0.06)
+    clap = snare(True)
+    for bar in range(BARS):
+        for s in range(16):
+            beat = s * 0.25
+            g = 0.10 if s % 4 == 2 else (0.065 if s % 2 == 0 else 0.035)
+            b.add(hat, pos(bar, beat), g * (1.2 if s % 4 < 2 else 0.8), g * (0.8 if s % 4 < 2 else 1.2))
+        b.add(open_hat, pos(bar, 3.5), 0.09)
+        for beat in (0, 1, 2, 3):
+            b.add(kick(), pos(bar, beat), 0.42 if beat % 2 else 0.5)
+        for beat, g in ((1, .15), (3, .17), (2.75, .05), (3.75, .06)):
+            b.add(clap, pos(bar, beat), g)
+        # plucked chord tones hopping in eighths
+        for i in range(8):
+            m = TONES[bar][(0, 2, 1, 2, 0, 1, 2, 1)[i]] + (12 if i in (3, 6) else 0)
+            d = 0.22
+            n = (ping(mtof(m), 0.07, d) + 0.35 * ping(mtof(m) * 2, 0.04, d) + 0.12 * ping(mtof(m) * 3.01, 0.02, d))
+            b.add(n * np.minimum(1, tt(d) / 0.002), pos(bar, i * 0.5), 0.085 * (0.7 if i % 2 else 1.1),
+                  0.085 * (1.1 if i % 2 else 0.7))
+    return finish_layer(b, -6.0)
+
+
+def build_boss():
+    b = Bus()
+    for bar in range(BARS):
+        r = ROOTS[bar]
+        for i in range(8):   # growling bass in straight eighths with a pushed accent
+            d = 0.27
+            t = tt(d)
+            f = mtof(r + (12 if i in (3, 7) else 0))
+            s = sum(np.sin(TAU * f * k * t + 0.2 * k) / k * np.exp(-t * k / 0.35) for k in range(1, 10))
+            s = np.tanh(1.8 * s) * np.minimum(1, t / 0.004) * np.minimum(1, (d - t) / 0.04)
+            b.add(fftfilt(s, hi=1600)[: len(t)], pos(bar, i * 0.5), 0.17 if i in (0, 3, 6) else 0.12)
+        for beat in (0, 1.5, 2.5):
+            b.add(thump(120, 52, 0.16, 0.5, 0.05) + 0.2 * click(0.5, 150, 900, 0.02), pos(bar, beat), 0.4)
+        if bar % 4 == 3:
+            for i in range(4):
+                b.add(thump(150 - 14 * i, 60, 0.12, 0.4, 0.05), pos(bar, 3 + i * 0.25), 0.22 + 0.05 * i)
+        # low brass swell on the root and fifth, answered by a tense high tremolo
+        d = 4 * BEAT
+        t = tt(d)
+        env = np.sin(np.pi * np.minimum(1, t / d)) ** 1.5
+        for m, g in ((r + 12, 1.0), (r + 19, 0.7), (r + 24, 0.4)):
+            ph = TAU * mtof(m) * t
+            s = sum(np.sin(k * ph) / k * (0.4 + 0.6 * env) ** k for k in range(1, 8)) * env
+            b.add(fftfilt(s, hi=1500)[: len(t)], pos(bar, 0), 0.045 * g)
+        trem = 0.55 + 0.45 * np.sin(TAU * 8 / BEAT / 2 * t)
+        for m, pan in ((TONES[bar][2] + 12, 0.7), (TONES[bar][1] + 12, 1.3)):
+            s = sum(np.sin(TAU * mtof(m) * k * t) / k ** 1.4 for k in range(1, 5)) * trem * env
+            b.add(s, pos(bar, 0), 0.02 * pan, 0.02 * (2 - pan))
+    return finish_layer(b, -5.0)
+
+
+def encode_layer(name, x):
+    assert x.shape == (2, N_LOOP)
+    tmp = os.path.join(tempfile.gettempdir(), "second_hand_%s_tmp.wav" % name)
+    write_wav(tmp, x.T.reshape(-1), channels=2)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-c:a", "libvorbis", "-q:a", "2",
+                    "-ar", str(SR), "-ac", "2", os.path.join(MUSIC_DIR, name + ".ogg")], check=True)
+    print(stats_row(name, np.round(x.T * 32767).astype("<i2")))
+    os.remove(tmp)
+
+
 # ----------------------------------------------------------------- driver
 def stats_row(name, x):
     x = x.astype(np.float64) / 32768.0
@@ -680,9 +806,14 @@ def main():
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-c:a", "libvorbis",
                     "-q:a", "5", "-ar", str(SR), "-ac", "2", MUSIC_OGG], check=True)
 
+    for name, fn in EXTRA_SFX:
+        write_wav(os.path.join(SFX_DIR, name + ".wav"), fn())
+
     print("%-20s %7s %8s %8s %9s %6s %6s" % ("file", "dur_s", "peak_dB", "rms_dB", "dc", "first", "last"))
+    encode_layer("music_drive", build_drive())
+    encode_layer("music_boss", build_boss())
     ok = True
-    for name, _ in SFX:
+    for name, _ in SFX + EXTRA_SFX:
         a = read_wav(os.path.join(SFX_DIR, name + ".wav"))
         print(stats_row(name + ".wav", a))
         pk = db(np.max(np.abs(a)) / 32768.0)

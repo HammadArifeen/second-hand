@@ -6,8 +6,6 @@ const pickup_scene = preload("res://scenes/2d/pickup/pickup.tscn")
 
 var enemy_count = 0
 var max_enemies = 2
-var min_power = 1
-var max_power = 5
 var pos_queue = []
 
 var mods = []
@@ -23,6 +21,8 @@ var pending_upgrades = 0
 var boss_due = false
 var boss_alive = false
 var boss_n = 0
+var boss = null
+var decals
 var heart_base = 10.0
 const TIMED = ["wind", "rush", "magnet"]
 
@@ -49,6 +49,9 @@ func _ready():
 	bg.scale = Vector2(0.25, 0.25)
 	bg.z_index = - 50
 	add_child(bg)
+	decals = Node2D.new()
+	decals.set_script(preload("res://scenes/core/world/decals.gd"))
+	add_child(decals)
 	for e in Environments.LIST:
 		textures[e["key"]] = load(e["texture"])
 	Globals.next_env()
@@ -81,19 +84,21 @@ func spawn_enemy():
 		data.roll(Enums.KINDS.boss)
 		data.max_hp = 160 + 60 * boss_n
 		Signals.emit_signal("announce", "THE BOSS")
-		Sfx.play("hazard", 0.7)
+		Sfx.play("boss_intro")
 	else:
-		data.generate(min_power, max_power, score)
+		data.generate(score)
 		if data.kind == Enums.KINDS.runner and (enemy_count <= 1 or count_kind(Enums.KINDS.runner) >= 1):
 			data.roll(Enums.KINDS.guard)
 		if data.kind == Enums.KINDS.medic and count_kind(Enums.KINDS.medic) >= 1:
 			data.roll(Enums.KINDS.guard)
-		if score >= 15 and Globals.rng.randf() < 0.12:
+		if score >= 15 and Globals.rng.randf() < clamp(0.12 + (score - 60) * 0.002, 0.12, 0.3):
 			data.elite = true
 			data.max_hp *= 2.0
 			data.fire_time *= 0.8
 	var enemy = enemy_scene.instance()
 	enemy.data = data
+	if data.boss:
+		boss = enemy
 	var wave = wave_scene.instance()
 	wave.enemy = enemy
 	
@@ -120,6 +125,7 @@ func on_drop(gpos, kind):
 
 func on_boss_killed(gpos):
 	boss_alive = false
+	boss = null
 	on_drop(gpos, "heart")
 	Upgrades.force_rare = true
 	pending_upgrades += 1
@@ -149,8 +155,6 @@ func on_enemy_killed():
 	enemy_count -= 1
 	score += 1
 	Globals.score = score
-	min_power = max(min(20, score / 4), 4)
-	max_power = max(10, score / 3)
 	if score > 200:
 		max_enemies = 6
 	elif score > 100:
@@ -225,12 +229,11 @@ func on_reset():
 	Globals.score = 0
 	enemy_count = 0
 	max_enemies = 2
-	min_power = 1
-	max_power = 5
 	mod_i = 0
 	pos_queue = []
 	boss_due = false
 	boss_alive = false
+	boss = null
 	boss_n = 0
 	$HeartTimer.wait_time = heart_base
 	Globals.mod = Enums.MODS.none
