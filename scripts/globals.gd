@@ -31,8 +31,18 @@ var tags = 0
 var hitstop = 0.0
 var wind = Vector2.ZERO
 var slow_factor = 1.0
+var decoy = null # what Afterimage leaves behind; enemies aim at it while it stands
+var pull = {} # the Astronomer's black hole: {"c", "k"}, drawing the player in at k a second
+var spin = {} # the turning carousel: {"c", "r", "w"}, in radians a second
+var ice = false # the floor is slippery
+var leak = {} # the lab's time leak: {"c", "r", "k"}, where everything moves k times as fast
+
+# Engine.time_scale as it was when this frame's delta was measured.
+var frame_scale = 1.0
 
 func _ready():
+	pause_mode = Node.PAUSE_MODE_PROCESS
+	randomize()
 	rng.randomize()
 	load_best()
 
@@ -42,9 +52,15 @@ func bad_set(_n):
 func get_player_gpos():
 	return player.global_position if player and is_instance_valid(player) else window_size / 2
 
+# Runs before every scene node, so it sees the scale the current delta was computed with.
+func _process(_delta):
+	frame_scale = Engine.time_scale
+
 # Delta that ignores slow motion, for UI and anything that should stay real-time.
+# Dividing by the live Engine.time_scale is wrong: the player changes it mid-frame, and every node
+# after it would then see a delta up to 50 times too long.
 func real(delta):
-	return delta / max(Engine.time_scale, 0.01)
+	return delta / max(frame_scale, 0.01)
 
 func set_env(i):
 	env_index = i
@@ -52,10 +68,38 @@ func set_env(i):
 	cover = env["cover"]
 	Signals.emit_signal("env_changed")
 
+# How far along the run is, for anything that gets harder. A boss rush counts bosses, not kills.
+func heat():
+	if Modes.current == "rush":
+		return 14 + score * 9
+	return score + 10 if Modes.current == "clock" else score
+
+# What enemies shoot at.
+func target_gpos():
+	if decoy and is_instance_valid(decoy):
+		return decoy.global_position
+	return get_player_gpos()
+
+# How far a turning floor moves something standing at pos.
+func carry(pos, delta):
+	if spin.size() == 0 or pos.distance_to(spin["c"]) > spin["r"]:
+		return Vector2.ZERO
+	return spin["c"] + (pos - spin["c"]).rotated(spin["w"] * delta) - pos
+
+# Speed left to something standing at pos.
+func drag(pos):
+	return leak["k"] if leak.size() > 0 and pos.distance_to(leak["c"]) < leak["r"] else 1.0
+
 func next_env():
 	var forced = OS.get_environment("SH_ENV")
 	if OS.is_debug_build() and forced != "":
 		set_env(int(forced) % len(Environments.LIST))
+		return
+	if Modes.current == "tour":
+		set_env(Modes.next_room(env_index))
+		return
+	if Modes.fixed_env() >= 0:
+		set_env(Modes.fixed_env())
 		return
 	var i = rng.randi() % len(Environments.LIST)
 	if i == env_index:

@@ -9,6 +9,7 @@ signal returned(count, gpos)
 
 signal shake(power)
 signal enemy_killed()
+signal defeated(data)
 signal player_hurt()
 
 signal game_over()
@@ -24,5 +25,10 @@ signal upgrade_picked(id)
 
 signal drop(gpos, kind)
 signal boss_killed(gpos)
+signal edge_spent(id)
+signal toast(text, detail, icon)
+signal contract_started(contract)
+signal contract_over(contract, won)
+signal shop_open(visit)
 signal announce(text)
 signal popup(text, gpos, color)

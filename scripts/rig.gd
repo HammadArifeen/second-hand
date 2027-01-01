@@ -19,6 +19,22 @@ const DEFS = {
 	"runner": {"body": "body_runner", "h": 12.5, "w": 9.6, "eyes": "eyes_angry", "eyes_y": - 2.7, "hat": "hat_headband", "hat_y": - 7.6, "hand": "hand", "item": "baton", "reach": 6.5},
 	"medic": {"body": "body_medic", "h": 12.5, "w": 11.0, "eyes": "eyes", "eyes_y": - 3.2, "hat": "hat_medic", "hat_y": - 7.4, "hand": "hand", "item": "healgun", "reach": 7.5},
 	"boss": {"body": "body_boss", "h": 15.5, "w": 16.0, "eyes": "eyes_boss", "eyes_y": - 3.4, "hat": "hat_tophat", "hat_y": - 10.0, "hand": "glove", "item": "tommy", "reach": 10.0, "grip2": 6.0},
+	"thief": {"body": "body_thief", "h": 12.0, "w": 10.4, "eyes": "eyes_mask", "eyes_y": - 2.5, "hat": "hat_beanie", "hat_y": - 6.8, "hand": "glove", "item": "sack", "reach": 6.0},
+	"magician": {"body": "body_magician", "h": 13.4, "w": 10.6, "eyes": "eyes_sly", "eyes_y": - 2.8, "hat": "hat_wizard", "hat_y": - 9.2, "hand": "hand", "item": "wand", "reach": 5.5},
+	"boss_clock": {"body": "body_clock", "h": 15.5, "w": 15.0, "eyes": "eyes_loupe", "eyes_y": - 3.4, "hat": "hat_gear", "hat_y": - 10.0, "hand": "hand", "item": "staff", "reach": 8.0},
+	"boss_demo": {"body": "body_demo", "h": 15.0, "w": 16.6, "eyes": "eyes_goggles", "eyes_y": - 3.2, "hat": "hat_hard", "hat_y": - 8.6, "hand": "glove", "item": "launcher", "reach": 10.0, "grip2": 5.0},
+	"boss_warden": {"body": "body_warden", "h": 16.0, "w": 16.8, "eyes": "eyes_stern", "eyes_y": - 3.4, "hat": "hat_warden", "hat_y": - 9.4, "hand": "glove", "item": "shield", "reach": 11.0},
+	"agent": {"body": "body_agent", "h": 13.0, "w": 11.0, "eyes": "shades", "eyes_y": - 2.8, "hat": "hat_bowler", "hat_y": - 7.8, "hand": "hand", "item": "pistol", "reach": 7.5},
+	"engineer": {"body": "body_engineer", "h": 12.5, "w": 12.0, "eyes": "eyes_goggles", "eyes_y": - 2.7, "hat": "hat_cap", "hat_y": - 7.0, "hand": "glove", "item": "wrench", "reach": 5.5},
+	"sentry": {"body": "body_sentry", "h": 13.0, "w": 11.0, "eyes": "blank", "eyes_y": 0.0, "hat": "blank", "hat_y": 0.0, "hand": "blank", "item": "nub", "reach": 6.5},
+	"boss_dealer": {"body": "body_dealer", "h": 15.5, "w": 14.6, "eyes": "eyes_sly", "eyes_y": - 3.4, "hat": "hat_visor", "hat_y": - 9.6, "hand": "hand", "item": "cards", "reach": 8.0},
+	"boss_double": {"body": "body_double", "h": 12.5, "w": 11.0, "eyes": "eyes_red", "eyes_y": - 2.7, "hat": "hat_double", "hat_y": - 8.0, "hand": "hand", "item": "pistol", "reach": 7.5},
+	"juggler": {"body": "body_juggler", "h": 12.8, "w": 10.8, "eyes": "eyes", "eyes_y": - 2.7, "hat": "hat_jester", "hat_y": - 7.0, "hand": "hand", "item": "pin", "reach": 4.5},
+	"captain": {"body": "body_captain", "h": 13.2, "w": 12.0, "eyes": "eyes_stern", "eyes_y": - 2.9, "hat": "hat_admiral", "hat_y": - 7.8, "hand": "glove", "item": "megaphone", "reach": 5.0},
+	"doll": {"body": "body_doll", "h": 14.0, "w": 13.0, "eyes": "eyes_doll", "eyes_y": - 2.9, "hat": "blank", "hat_y": 0.0, "hand": "blank", "item": "blank", "reach": 3.0},
+	"boss_conductor": {"body": "body_conductor", "h": 16.0, "w": 14.0, "eyes": "eyes_grand", "eyes_y": - 3.4, "hat": "hat_maestro", "hat_y": - 8.4, "hand": "glove", "item": "baton_c", "reach": 7.0},
+	"boss_astronomer": {"body": "body_astronomer", "h": 15.5, "w": 15.0, "eyes": "eyes", "eyes_y": - 3.4, "hat": "hat_planet", "hat_y": - 9.6, "hand": "hand", "item": "telescope", "reach": 7.0, "grip2": 6.0},
+	"broker": {"body": "body_broker", "h": 13.0, "w": 13.0, "eyes": "eyes_sly", "eyes_y": - 2.9, "hat": "hat_broker", "hat_y": - 8.8, "hand": "hand", "item": "blank", "reach": 6.0},
 }
 
 var kind = ""
@@ -58,6 +74,7 @@ var blink = 0.0
 var hat_lag = 0.0
 var lean = 0.0
 var raise = 0.0
+var hat_y = 0.0
 var face = 1.0
 var aim_s = Vector2.DOWN
 var holder_front = true
@@ -100,6 +117,7 @@ func setup(k, extra = 1.0):
 		body = spr(def["body"], pivot, Vector2(0, - h / 2))
 		eyes = spr(def["eyes"], pivot)
 		hat = spr(def["hat"], pivot)
+		hat_y = def["hat_y"]
 		tex_eyes = eyes.texture
 		tex_blink = load(G % "blink")
 		hand_b = spr(def["hand"], holder)
@@ -120,6 +138,12 @@ func add_crown():
 		hat.add_child(c)
 		c.scale = Vector2(1, 1)
 		c.position = Vector2(0, - 22)
+
+# Swaps the hat (the player's unlocked ones). y is where the hat sits above the body.
+func set_hat(texture, y):
+	if hat:
+		hat.texture = load(G % texture)
+		hat_y = y
 
 func shoot():
 	kick = 1.0
@@ -184,7 +208,7 @@ func tick(dt):
 	pivot.position = Vector2(0, h / 2 - hop * 2.6)
 	pivot.rotation = lean
 	hat_lag = lerp(hat_lag, hop, min(1.0, dt * 16.0))
-	hat.position = Vector2(0, - h / 2 + def["hat_y"] + (hat_lag - hop) * 2.2 - max(sq, 0.0) * 4.0)
+	hat.position = Vector2(0, - h / 2 + hat_y + (hat_lag - hop) * 2.2 - max(sq, 0.0) * 4.0)
 	hat.rotation = - lean * 0.9 + (hat_lag - hop) * 0.12
 	eyes.position = Vector2(a.x * 1.2, - h / 2 + def["eyes_y"] + a.y * 0.7)
 	if def["eyes"] == "eyes":

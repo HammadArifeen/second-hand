@@ -1,0 +1,15 @@
+[remap]
+
+importer="ogg_vorbis"
+type="AudioStreamOGGVorbis"
+path="res://.import/amb_rink.ogg-57b231ff0aeed3ea3fc00fcc70d6874a.oggstr"
+
+[deps]
+
+source_file="res://assets/music/amb_rink.ogg"
+dest_files=[ "res://.import/amb_rink.ogg-57b231ff0aeed3ea3fc00fcc70d6874a.oggstr" ]
+
+[params]
+
+loop=true
+loop_offset=0

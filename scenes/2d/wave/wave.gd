@@ -13,12 +13,12 @@ var sprite: Sprite
 
 func _ready():
 	Signals.connect("game_over", self, "on_game_over")
-	Sfx.play("spawn", 1.0, 0.15)
 	sprite = Sprite.new()
 	sprite.texture = preload("res://assets/gfx/reticle.png")
 	sprite.material = Fx.add_material
 	add_child(sprite)
 	z_index = 1
+	Sfx.play_at("spawn", global_position, 1.0, 0.15)
 
 func _process(delta):
 	t += delta
@@ -39,3 +39,8 @@ func _process(delta):
 
 func on_game_over():
 	dead = true
+
+# Quitting mid-telegraph: the enemy is not in the tree yet, so nobody else would free it.
+func _exit_tree():
+	if not done and enemy and is_instance_valid(enemy):
+		enemy.free()

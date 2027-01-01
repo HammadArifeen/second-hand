@@ -434,3 +434,242 @@ func o_docks():
 		var gy = 40.0 + k * 80.0 + sin(t * 0.7 + k * 2.0) * 18.0
 		over.draw_circle(Vector2(gx + 5, gy + 9), 2.2, Color(0, 0, 0, 0.14))
 		bird(over, Vector2(gx, gy), t * 9.0 + k * 1.3)
+
+# ---------------------------------------------------------------- museum
+func g_museum():
+	# light sliding over the glass cases
+	for x in [90.0, 250.0]:
+		var k = loop(16.0, 90.0, x)
+		if k < 34.0:
+			draw_line(Vector2(x + 5 + k, 51), Vector2(x + 1 + k, 61), Color(1, 1, 1, 0.7), 1.6, true)
+	# gems twinkling
+	for i in range(6):
+		var p = Vector2((101.0 if i < 3 else 261.0) + (i % 3) * 11.0, 55)
+		var s = max(0.0, sin(t * 2.0 + rnd[i] * 9.0) - 0.7) * 9.0
+		if s > 0.1:
+			draw_line(p - Vector2(s, 0), p + Vector2(s, 0), Color(1, 1, 1, 0.9), 0.8, true)
+			draw_line(p - Vector2(0, s), p + Vector2(0, s), Color(1, 1, 1, 0.9), 0.8, true)
+	# a security camera on the wall, and its light
+	var on = fmod(t, 1.0) < 0.5
+	for x in [120.0, 262.0]:
+		draw_circle(Vector2(x, 12), 2.2, INK)
+		draw_circle(Vector2(x, 12), 1.3, Color("ff5a4a") if on else Color("5a1c1c"))
+	# visitors wandering past the paintings
+	var n = 0
+	for x0 in SIDES:
+		for k in range(3):
+			var y = 58.0 + k * 62.0
+			var x = x0 + 29.0 + sin(t * 0.35 + rnd[n] * 9.0) * 17.0
+			person(Vector2(x, y + 156.0 * (1 if k == 2 else 0) * 0.3), PARTY[n % 4], 5.0, n * 2.1)
+			n += 1
+
+func o_museum():
+	# the night guard's torch
+	var a = t * 0.35
+	var p = Vector2(192 + cos(a) * 84.0, 128 + sin(a * 2.0) * 66.0)
+	over.draw_circle(p, 26.0, Color(1, 0.95, 0.7, 0.05))
+	over.draw_circle(p, 17.0, Color(1, 0.95, 0.7, 0.06))
+
+# ---------------------------------------------------------------- clock tower
+func gear(pos, r, teeth, a, color, hole):
+	for i in range(teeth):
+		var d = Vector2.RIGHT.rotated(a + i * TAU / teeth)
+		draw_line(pos + d * r * 0.7, pos + d * r * 1.28, INK, r * 0.62, true)
+	draw_circle(pos, r + 1.0, INK)
+	for i in range(teeth):
+		var d = Vector2.RIGHT.rotated(a + i * TAU / teeth)
+		draw_line(pos + d * r * 0.7, pos + d * r * 1.18, color, r * 0.4, true)
+	draw_circle(pos, r, color)
+	draw_circle(pos, r * 0.42, INK)
+	draw_circle(pos, r * 0.3, hole)
+
+func g_tower():
+	var wood = Color("6b4326")
+	for x in [103.0, 281.0]:
+		# cover the painted gears, then draw them turning
+		draw_rect(Rect2(x - 17, 31, 34, 26), wood)
+		gear(Vector2(x - 5, 43), 8.4, 10, t * 0.8, Color("ffcf4a"), wood)
+		gear(Vector2(x + 10, 48), 5.0, 8, - t * 1.3, Color("c3c7d2"), wood)
+	# the big hand follows the player's own watch, the small one keeps ticking
+	var p = Globals.player
+	var prog = p.get_bar_prog() if p and is_instance_valid(p) else 0.0
+	var c = Vector2(192, 136)
+	var big = Vector2.UP.rotated(prog * TAU)
+	var second = floor(t * 2.0) + min(1.0, fmod(t * 2.0, 1.0) * 6.0)
+	var small = Vector2.UP.rotated(second * TAU / 60.0)
+	draw_line(c + Vector2(2, 3), c + Vector2(2, 3) + big * 44.0, Color(0, 0, 0, 0.16), 5.0, true)
+	draw_line(c - big * 9.0, c + big * 44.0, Color("4a3628"), 4.4, true)
+	draw_line(c - small * 12.0, c + small * 48.0, Color("e0453c"), 1.6, true)
+	draw_circle(c, 5.4, INK)
+	draw_circle(c, 4.2, Color("ffcf4a"))
+	# moonlit windows with bats going by
+	for x0 in SIDES:
+		var b = loop(9.0, 60.0, x0) - 15.0
+		if b > 0.0 and b < 22.0:
+			var q = Vector2(x0 + 18.0 + b, 116 + sin(t * 3.0) * 6.0)
+			var w = sin(t * 16.0) * 2.0
+			draw_line(q, q + Vector2( - 3.4, - 1.5 + w), Color("8f9bd0"), 1.3, true)
+			draw_line(q, q + Vector2(3.4, - 1.5 + w), Color("8f9bd0"), 1.3, true)
+
+func o_tower():
+	# slow shadow of the bell frame, and dust in the moonlight
+	var a = sin(t * 0.5) * 0.12
+	over.draw_line(Vector2(192, 10), Vector2(192, 10) + Vector2.DOWN.rotated(a) * 70.0, Color(0, 0, 0.1, 0.07), 26.0, true)
+	for i in range(12):
+		var x = 66.0 + fposmod(rnd[i] * 250.0 + t * 3.0, 250.0)
+		var y = 18.0 + fposmod(rnd[i + 12] * 220.0 + t * (4.0 + rnd[i + 24] * 5.0), 220.0)
+		over.draw_circle(Vector2(x, y), 0.8, Color(0.9, 0.95, 1.0, 0.3))
+
+# ---------------------------------------------------------------- laboratory
+func g_lab():
+	# bubbles rising in the specimen tanks
+	for x in [105.0, 279.0]:
+		for i in range(4):
+			var p = fposmod(t * 0.5 + rnd[i] + x, 1.0)
+			draw_circle(Vector2(x + sin(t * 2.0 + i * 2.0) * 4.0, 61.0 - p * 10.0), 0.7 + rnd[i + 4], Color(1, 1, 1, 0.6 * (1.0 - p)))
+	# the time machine idling
+	var c = Vector2(192, 136)
+	for i in range(8):
+		var d = Vector2.RIGHT.rotated(t * 0.8 + i * TAU / 8.0)
+		draw_line(c + d * 12.0, c + d * 25.0, Color(0.45, 0.9, 1.0, 0.25 + 0.25 * sin(t * 3.0 + i)), 1.4, true)
+	draw_arc(c, 8.0 + sin(t * 2.0) * 1.5, 0, TAU, 32, Color(0.6, 0.95, 1.0, 0.7), 1.2, true)
+	var lit = int(t * 6.0) % 12
+	for i in range(12):
+		if i == lit or i == (lit + 6) % 12:
+			draw_circle(c + Vector2.RIGHT.rotated(i * TAU / 12.0) * 32.8, 1.6, Color("6fe0f0"))
+	# pulses running along the cables
+	for side in [ - 1, 1]:
+		var k = loop(60.0, 154.0)
+		var at = Vector2(192 + side * min(k, 52.0), 136)
+		if k > 52.0:
+			at = Vector2(192 + side * 52.0, 136 - min(k - 52.0, 76.0))
+		if k > 128.0:
+			at = Vector2(192 + side * (52.0 + k - 128.0), 60)
+		if k > 36.0:
+			draw_circle(at, 1.5, Color(0.6, 0.97, 1.0, 0.9))
+	# graphs on the computer bank
+	for i in range(3):
+		var from = Vector2(165.5 + i * 20.0, 30)
+		for k in range(6):
+			var next = Vector2(165.5 + i * 20.0 + (k + 1) * 2.1, 30 + sin(t * 5.0 + k * 1.3 + i * 2.0) * 2.4)
+			draw_line(from, next, Color(0.05, 0.2, 0.25, 0.8), 0.7, true)
+			from = next
+	# server lights in the side rooms
+	for i in range(32):
+		var x0 = SIDES[i % 2]
+		var on = sin(t * (2.0 + rnd[i] * 6.0) + rnd[i] * 20.0) > 0.0
+		draw_circle(Vector2(x0 + 15 + rnd[i] * 6.0, 16.0 + (i / 8) * 62.0 + (i / 2 % 4) * 11.0), 0.9, Color(0.3, 0.8, 0.5, 0.8) if on else Color(0.15, 0.25, 0.3, 0.8))
+
+func o_lab():
+	over.draw_circle(Vector2(192, 136), 48.0 + sin(t * 2.0) * 3.0, Color(0.4, 0.9, 1.0, 0.035))
+
+# ---------------------------------------------------------------- theatre
+func g_theatre():
+	# footlights take turns glowing
+	for i in range(16):
+		var k = 0.5 + 0.5 * sin(t * 3.0 - i * 0.7)
+		draw_circle(Vector2(72 + i * 16, 236.6), 3.4, Color(1, 0.9, 0.55, 0.35 * k))
+	# windows of the painted castle
+	for x in [248.0, 282.0]:
+		if fmod(t + x, 4.0) < 0.3:
+			draw_rect(Rect2(x - 2, 52, 4, 6), Color("8d93b8"))
+	# notes drifting off the piano
+	for i in range(3):
+		var p = fposmod(t * 0.3 + i * 0.33, 1.0)
+		var at = Vector2(118 + i * 8.0 + sin(t * 2.0 + i) * 3.0, 42.0 - p * 18.0)
+		var c = Color(0.1, 0.08, 0.14, 0.8 * (1.0 - p))
+		draw_circle(at, 1.5, c)
+		draw_line(at + Vector2(1.3, 0), at + Vector2(1.3, - 5), c, 0.8, true)
+	# the audience, some of them clapping
+	for i in range(34):
+		var x0 = SIDES[i % 2]
+		var seat = Vector2(x0 + 11 + (i / 2 % 3) * 19, 9.0 + (i / 6) * 29.0 + (14.5 if i / 6 > 4 else 0.0))
+		if rnd[i] < 0.3:
+			continue
+		person(seat, PARTY[i % 4], 9.0 if rnd[i] > 0.75 else 1.5, i * 1.3, 0.38)
+
+func o_theatre():
+	# two follow spots crossing the stage
+	for i in range(2):
+		var a = t * 0.4 + i * PI
+		var p = Vector2(192 + cos(a) * 78.0, 130 + sin(a * 1.7) * 56.0)
+		over.draw_circle(p, 27.0, Color(1, 0.96, 0.75, 0.05))
+		over.draw_circle(p, 20.0, Color(1, 0.96, 0.75, 0.06))
+
+# ---------------------------------------------------------------- carnival
+var ride_a = 0.0
+
+func g_carnival():
+	var c = Vector2(192, 128)
+	# the turntable is painted into the backdrop; once it moves, draw it again on top
+	if Globals.spin.size() > 0:
+		ride_a += Globals.spin["w"] * get_process_delta_time()
+	if Globals.spin.size() > 0 or abs(ride_a) > 0.001:
+		draw_circle(c, 50.0, Color("c43a4e"))
+		for i in range(8):
+			wedge(c, 50.0, ride_a + i * TAU / 8.0, ride_a + i * TAU / 8.0 + TAU / 16.0, Color("f0d9a8"))
+		draw_circle(c, 15.0, INK)
+		draw_circle(c, 13.6, Color("ffcf4a"))
+		draw_circle(c, 9.0, Color("c43a4e"))
+	# bulbs chasing round the rim
+	for i in range(24):
+		if (i + int(t * 5.0)) % 3 == 0:
+			draw_circle(c + Vector2.RIGHT.rotated(i * TAU / 24.0) * 52.5, 2.0, Color("ffe27a"))
+	# popcorn jumping in the cart
+	for i in range(4):
+		var k = fposmod(t * 1.6 + rnd[i], 1.0)
+		draw_circle(Vector2(271 + i * 6.0, 53.0 - 7.0 * sin(k * PI)), 1.5, Color("fff6d8"))
+	# flags along the awning
+	for i in range(16):
+		var x = 72.0 + i * 16
+		var w = sin(t * 3.0 + i) * 1.2
+		draw_colored_polygon(PoolVector2Array([Vector2(x - 3, 17), Vector2(x + 3, 17), Vector2(x + w, 22.5)]), PARTY[i % 4])
+	# carousel horses going by between the tents, and people looking on
+	for i in range(6):
+		var x0 = SIDES[i % 2]
+		var y = 78.0 + (i / 2) * 84.0
+		var k = loop(11.0, 74.0, i * 31.0) - 8.0
+		if k > 6.0 and k < 53.0:
+			draw_texture_rect(HORSES[i % 3], Rect2(x0 + k - 9, y - 9 + sin(t * 3.0 + i) * 2.5, 18, 18), false, Color(0.5, 0.5, 0.6))
+		person(Vector2(x0 + 12 + rnd[i] * 34.0, y + 14.0), PARTY[i % 4], 5.0, i * 1.7, 0.4)
+
+const HORSES = [preload("res://assets/gfx/p_horse_0.png"), preload("res://assets/gfx/p_horse_1.png"), preload("res://assets/gfx/p_horse_2.png")]
+
+func o_carnival():
+	# balloons that got away
+	for i in range(3):
+		var y = 250.0 - loop(13.0, 300.0, i * 100.0)
+		var at = Vector2(96.0 + i * 92.0 + sin(t * 0.8 + i) * 9.0, y)
+		over.draw_line(at + Vector2(0, 4), at + Vector2(sin(t * 2.0 + i), 13), Color(1, 1, 1, 0.35), 0.7)
+		over.draw_circle(at, 4.4, alpha(INK, 0.45))
+		over.draw_circle(at, 3.7, alpha(PARTY[i], 0.6))
+
+# ---------------------------------------------------------------- ice rink
+func g_rink():
+	# glints on the ice
+	for i in range(12):
+		var k = fposmod(t * 0.35 + rnd[i], 1.0)
+		var at = Vector2(78.0 + rnd[i + 12] * 228.0, 30.0 + rnd[i + 24] * 196.0)
+		var s = 3.0 * sin(k * PI)
+		if not Globals.in_cover(at, 3.0):
+			draw_line(at - Vector2(s, 0), at + Vector2(s, 0), Color(1, 1, 1, 0.7), 0.8)
+			draw_line(at - Vector2(0, s), at + Vector2(0, s), Color(1, 1, 1, 0.7), 0.8)
+	# the resurfacer's beacon
+	var on = fmod(t, 1.0) < 0.5
+	draw_circle(Vector2(164, 41), 2.6, INK)
+	draw_circle(Vector2(164, 41), 1.9, Color("ff9a2e") if on else Color("7a4a1a"))
+	# the crowd, doing a wave
+	for i in range(48):
+		var x0 = SIDES[i % 2]
+		var n = i / 2
+		if rnd[i] < 0.25:
+			continue
+		var at = Vector2(x0 + 11 + (n % 3) * 19, 12.0 + (n / 3) * 32.0)
+		var up = pow(max(0.0, sin(t * 1.4 - n / 3 * 0.7)), 6)
+		person(at - Vector2(0, 5.0 * up), PARTY[i % 4], 1.5, i * 1.3, 0.4)
+
+func o_rink():
+	# cold breath rising off the ice
+	for i in range(5):
+		var x = loop(9.0, 330.0, i * 66.0) + 30.0
+		over.draw_circle(Vector2(x, 60.0 + i * 36.0), 26.0, Color(1, 1, 1, 0.035))

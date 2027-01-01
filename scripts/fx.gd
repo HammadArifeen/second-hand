@@ -92,6 +92,11 @@ func flash(pos, color, radius = 16.0, time = 0.12, tex = "glow"):
 		t.call_deferred("start")
 		_free_later(s, time + 0.05)
 
+# A mark left on the floor for the rest of the run.
+func splat(pos, color, size = 1.0):
+	if Globals.world and is_instance_valid(Globals.world):
+		Globals.world.decals.add(pos, color, size)
+
 # Chunky flat-colour blobs that fly out and shrink.
 func chunks(pos, color, amount = 8, speed = 200.0, scale = 1.0):
 	var p = CPUParticles2D.new()

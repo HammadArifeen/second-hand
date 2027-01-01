@@ -21,7 +21,15 @@ enum KINDS{
 	bomber, 
 	runner, 
 	medic, 
-	boss
+	boss, 
+	thief, 
+	magician, 
+	agent, 
+	engineer, 
+	sentry, 
+	juggler, 
+	captain, 
+	doll
 }
 
 enum MODS{
@@ -29,7 +37,13 @@ enum MODS{
 	wavy, 
 	fast, 
 	rockets, 
-	wide
+	wide, 
+	bouncy, 
+	curving
 }
 
-const MOD_NAMES = ["", "WAVY ROUNDS", "HOT ROUNDS", "ROCKET ROUNDS", "WIDE ROUNDS"]
+const MOD_NAMES = ["", "WAVY ROUNDS", "HOT ROUNDS", "ROCKET ROUNDS", "WIDE ROUNDS", "BOUNCING ROUNDS", "CURVING ROUNDS"]
+
+# The bosses, indexed by EnemyData.boss_type.
+const BOSS_NAMES = ["THE BOSS", "THE CLOCKMAKER", "THE DEMOLITIONIST", "THE WARDEN", "THE DEALER", "THE DOUBLE", 
+	"THE CONDUCTOR", "THE ASTRONOMER"]
