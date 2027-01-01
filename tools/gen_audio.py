@@ -1073,6 +1073,97 @@ def build_third():
     build_batch(4096, THIRD_SFX, THIRD_AMB)
 
 
+# --------------------------------------------------------- FOURTH ADDITIONS
+# On their own random stream too: `python tools/gen_audio.py fourth` rebuilds only these.
+def sfx_coin():
+    d = 0.3
+    x = mix(d, (0, ping(1976, 0.05, 0.25), 0.5), (0.055, ping(2637, 0.09, 0.24), 0.6), (0, click(0.02, 2500, 8000, 0.003), 0.4))
+    return finalize(x, d, -4.0, fade_out=0.06)
+
+
+def sfx_shop():
+    d = 0.9
+    x = []
+    for t0, m in ((0.0, 84), (0.13, 79), (0.3, 84)):   # a shop door bell, swinging
+        x.append((t0, glass(mtof(m), 0.16, 0.55), 0.5))
+        x.append((t0, ping(mtof(m) * 2.76, 0.06, 0.3), 0.25))
+    x.append((0, thump(150, 80, 0.05, 0.15), 0.4))
+    return finalize(rev(mix(d, *x), 0.1, 0.25), d, -4.0, fade_out=0.2)
+
+
+def sfx_note():
+    d = 0.4
+    f = mtof(69)
+    t = tt(0.36)
+    bow = sum(np.sin(TAU * f * k * t + 0.15 * np.sin(TAU * 5.5 * t)) / k ** 1.2 for k in range(1, 9))
+    env = np.minimum(1, t / 0.02) * np.exp(-t / 0.14)
+    x = mix(d, (0, fftfilt(bow, 200, 4200) * env, 0.6), (0, click(0.03, 900, 4000, 0.008), 0.3))
+    return finalize(rev(x, 0.12, 0.25), d, -4.0, fade_out=0.08)
+
+
+def sfx_cuckoo():
+    d = 0.85
+    x = []
+    for t0, m, n in ((0.0, 79, 0.2), (0.3, 75, 0.34)):
+        t = tt(n)
+        pipe = np.sin(TAU * mtof(m) * t) + 0.22 * np.sin(TAU * 2 * mtof(m) * t) + 0.1 * fftfilt(noise(n), 900, 3500)
+        x.append((t0, pipe * swell(n, 0.5), 0.6))
+    x.append((0, click(0.03, 700, 3000, 0.006), 0.4))
+    return finalize(rev(mix(d, *x), 0.14, 0.25), d, -4.0, fade_out=0.15)
+
+
+def sfx_whirl():
+    d = 0.4
+    t = tt(0.36)
+    beat = 0.5 + 0.5 * np.sin(TAU * 15 * t)
+    x = fftfilt(noise(0.36), 500, 3200) * beat * swell(0.36)
+    return finalize(x, d, -4.0, fade_out=0.05)
+
+
+def sfx_pop():
+    d = 0.24
+    x = mix(d, (0, np.sin(sweep(240, 900, 0.07)) * dec(0.07, 0.03), 0.8), (0.03, thump(420, 180, 0.03, 0.12), 0.5),
+            (0, click(0.02, 1200, 5000, 0.004), 0.5))
+    return finalize(x, d, -4.0, fade_out=0.05)
+
+
+FOURTH_SFX = [("coin", sfx_coin), ("shop", sfx_shop), ("note", sfx_note), ("cuckoo", sfx_cuckoo), ("whirl", sfx_whirl), ("pop", sfx_pop)]
+
+
+def amb_carnival(r):
+    r.bed(150, 900, 0.09, 0.3, 2)
+    for t0 in when(30, 0.9):
+        r.add(voice(rng.uniform(140, 330), rng.uniform(0.12, 0.35)), t0, 0.035)
+    # a fairground organ two fields away, in three
+    tune = (72, 76, 79, 76, 72, 79, 74, 77, 81, 77, 74, 81, 76, 79, 84, 79, 76, 72, 74, 71, 67, 71, 74, 72)
+    step = AMB_S / len(tune)
+    for i, m in enumerate(tune):
+        t = tt(step * 0.9)
+        pipe = (np.sin(TAU * mtof(m) * t) + 0.4 * np.sin(TAU * 2 * mtof(m) * t)) * swell(step * 0.9, 0.4)
+        r.add(fftfilt(pipe, 200, 1500), i * step, 0.035)
+        if i % 3 == 0:
+            r.add(fftfilt(np.sin(TAU * mtof((48, 53, 48, 55)[i // 3 % 4]) * t) * swell(step * 0.9, 0.4), 80, 600), i * step, 0.05)
+
+
+def amb_rink(r):
+    r.bed(70, 420, 0.1, 0.3, 1)
+    r.hum(62, 0.05)
+    for t0 in when(15, 0.9):   # blades cutting across
+        n = rng.uniform(0.25, 0.5)
+        r.add(fftfilt(noise(n), 1800, 6000) * swell(n), t0, 0.045)
+    for t0 in (3.1, 9.3):
+        r.add(rev(thump(300, 120, 0.04, 0.2), 0.35, 0.5, 200, 2500), t0, 0.22)
+    for t0 in when(12, 0.9):
+        r.add(voice(rng.uniform(130, 280), rng.uniform(0.15, 0.35)), t0, 0.025)
+
+
+FOURTH_AMB = [("carnival", amb_carnival), ("rink", amb_rink)]
+
+
+def build_fourth():
+    build_batch(8192, FOURTH_SFX, FOURTH_AMB)
+
+
 # ----------------------------------------------------------------- driver
 def stats_row(name, x):
     x = x.astype(np.float64) / 32768.0
@@ -1140,10 +1231,13 @@ def main():
     print("ALL OK" if ok else "PROBLEMS FOUND")
     build_extras()
     build_third()
+    build_fourth()
 
 
 if __name__ == "__main__":
-    if "third" in sys.argv:
+    if "fourth" in sys.argv:
+        build_fourth()
+    elif "third" in sys.argv:
         build_third()
     elif "extras" in sys.argv:
         build_extras()

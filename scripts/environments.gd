@@ -14,4 +14,6 @@ const LIST = [
 	{"key": "tower", "title": "THE CLOCK TOWER", "texture": "res://assets/env/tower.png", "accent": Color("ffe27a"), "cover": [Rect2(82, 28, 42, 38), Rect2(260, 28, 42, 38), Rect2(174, 24, 36, 24), Rect2(90, 176, 22, 40), Rect2(272, 176, 22, 40)]},
 	{"key": "lab", "title": "THE LAB", "texture": "res://assets/env/lab.png", "accent": Color("6fe0f0"), "cover": [Rect2(92, 44, 26, 34), Rect2(266, 44, 26, 34), Rect2(160, 22, 64, 22), Rect2(84, 178, 62, 24), Rect2(238, 178, 62, 24)]},
 	{"key": "theatre", "title": "THE THEATRE", "texture": "res://assets/env/theatre.png", "accent": Color("ff7a8a"), "cover": [Rect2(88, 40, 56, 34), Rect2(236, 42, 58, 30), Rect2(86, 160, 28, 28), Rect2(270, 160, 28, 28), Rect2(170, 184, 44, 22)]},
+	{"key": "carnival", "title": "THE CARNIVAL", "texture": "res://assets/env/carnival.png", "accent": Color("ffd23f"), "cover": [Rect2(84, 38, 40, 32), Rect2(262, 42, 36, 28), Rect2(82, 184, 54, 24), Rect2(254, 180, 46, 28)]},
+	{"key": "rink", "title": "THE ICE RINK", "texture": "res://assets/env/rink.png", "accent": Color("9fdcff"), "cover": [Rect2(72, 110, 18, 36), Rect2(294, 110, 18, 36), Rect2(160, 36, 64, 30), Rect2(96, 196, 56, 18), Rect2(232, 196, 56, 18)]},
 ]

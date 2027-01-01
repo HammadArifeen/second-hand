@@ -8,6 +8,9 @@ const PANELS = preload("res://scenes/ui/hud/panels.gd")
 const LOCKER = preload("res://scenes/ui/hud/locker.gd")
 const SETUP = preload("res://scenes/ui/hud/setup.gd")
 const TOUCH = preload("res://scenes/ui/hud/touch.gd")
+const SHOP = preload("res://scenes/ui/hud/shop.gd")
+const ALMANAC = preload("res://scenes/ui/hud/almanac.gd")
+const COG = preload("res://assets/gfx/p_cog.png")
 const HEART = preload("res://assets/gfx/heart.png")
 const HEART_EMPTY = preload("res://assets/gfx/heart_empty.png")
 const WATCH = preload("res://assets/gfx/watch.png")
@@ -50,6 +53,19 @@ const ICONS = {
 	"echo": preload("res://assets/gfx/p_icon_echo.png"), 
 	"perpetual": preload("res://assets/gfx/p_icon_perpetual.png"), 
 	"zero": preload("res://assets/gfx/p_icon_zero.png"), 
+	"decoy": preload("res://assets/gfx/p_icon_decoy.png"), 
+	"last": preload("res://assets/gfx/p_icon_last.png"), 
+	"chain": preload("res://assets/gfx/p_icon_chain.png"), 
+	"first": preload("res://assets/gfx/p_icon_first.png"), 
+	"encore": preload("res://assets/gfx/p_icon_encore.png"), 
+	"interest": preload("res://assets/gfx/p_icon_interest.png"), 
+	"orbit": preload("res://assets/gfx/p_icon_orbit.png"), 
+	"mirage": preload("res://assets/gfx/p_icon_mirage.png"), 
+	"hot": preload("res://assets/gfx/p_icon_hot.png"), 
+	"crowd": preload("res://assets/gfx/p_icon_crowd.png"), 
+	"cracked": preload("res://assets/gfx/p_icon_cracked.png"), 
+	"blood": preload("res://assets/gfx/p_icon_blood.png"), 
+	"jinx": preload("res://assets/gfx/p_icon_jinx.png"), 
 }
 
 const MUTED = Color("7d8799")
@@ -115,6 +131,16 @@ var hint_shown = false
 var menu
 var locker
 var touch
+var shop
+var almanac
+var lives_label
+var cogs_num
+var shown_cogs = 0
+var cogs_punch = 0.0
+var clock_num # what is left of Two Minutes
+var clock_bar
+var clock_fill
+var place_label
 var name_hint
 var over_run
 var toasts = []
@@ -152,6 +178,7 @@ func _ready():
 	Signals.connect("slowdown_started", self, "on_slowdown_started")
 	Signals.connect("edge_spent", self, "on_edge_spent")
 	Signals.connect("toast", self, "on_toast")
+	Signals.connect("shop_open", self, "on_shop_open")
 	Board.connect("changed", self, "on_board_changed")
 	build()
 	on_env_changed()
@@ -177,7 +204,14 @@ func build():
 	add_child(panels)
 	
 	# left column
-	text(self, "LIVES", 4, MUTED, Vector2(6, 20))
+	lives_label = text(self, "LIVES", 4, MUTED, Vector2(6, 20))
+	clock_num = text(self, "", 11, Globals.CREAM, Vector2(6, 33), 0, 0.16)
+	var cog = Sprite.new()
+	cog.texture = COG
+	cog.scale = Vector2(0.15, 0.15)
+	cog.position = Vector2(34, 22)
+	add_child(cog)
+	cogs_num = text(self, "0", 4.6, Globals.GOLD, Vector2(40, 19.7), 0, 0.17)
 	for i in range(MAX_HEARTS):
 		var h = Sprite.new()
 		h.texture = HEART
@@ -204,7 +238,7 @@ func build():
 	add_child(gauge)
 	status_text = text(self, "", 4, Globals.CYAN, Vector2(355, 82), 1)
 	hazard_text = text(self, "", 4, Globals.RED, Vector2(355, 104), 1)
-	text(self, "LOCATION", 3.5, MUTED, Vector2(355, 222), 1)
+	place_label = text(self, "LOCATION", 3.5, MUTED, Vector2(355, 222), 1)
 	env_text = text(self, "", 3.4, Globals.CREAM, Vector2(355, 230), 1)
 	contract = Node2D.new()
 	contract.visible = false
@@ -224,6 +258,13 @@ func build():
 	boss_lag = bar(boss_bar, Rect2(144, 6, BOSS_W, 5), Globals.CREAM)
 	boss_fill = bar(boss_bar, Rect2(144, 6, BOSS_W, 5), Color("a045e0"))
 	boss_name = text(boss_bar, "", 4.2, Globals.GOLD, Vector2(140, 6.5), 2, 0.17)
+	
+	# the same place shows what is left of Two Minutes
+	clock_bar = Node2D.new()
+	clock_bar.visible = false
+	add_child(clock_bar)
+	bar(clock_bar, Rect2(68, 5, 248, 6), Globals.INK)
+	clock_fill = bar(clock_bar, Rect2(69, 6, 246, 4), Globals.CYAN)
 	
 	# floating text
 	popups = Node2D.new()
@@ -297,6 +338,12 @@ func build():
 	setup = Node2D.new()
 	setup.set_script(SETUP)
 	add_child(setup)
+	almanac = Node2D.new()
+	almanac.set_script(ALMANAC)
+	add_child(almanac)
+	shop = Node2D.new()
+	shop.set_script(SHOP)
+	add_child(shop)
 	
 	# unlock notices, along the bottom of the arena
 	toast = Node2D.new()
@@ -372,7 +419,7 @@ func _process(delta):
 			title_name.text = "PLAYING AS " + Board.player_name + ("  -  TAP TO CHANGE" if touch.used else "  -  N TO CHANGE")
 		title_setup.text = Modes.get_def(Modes.LIST, Modes.current)["name"] + "  -  " + Modes.get_def(Modes.WATCHES, Modes.watch)["name"] + ("  -  TAP TO CHANGE" if touch.used else "  -  M TO CHANGE")
 		title_prompt.text = "TAP TO BEGIN" if touch.used else "WASD OR ARROW KEYS TO BEGIN"
-		title_keys.text = "OPTIONS        HATS AND RECORDS" if touch.used else "ESC FOR OPTIONS  -  L FOR HATS AND RECORDS"
+		title_keys.text = "OPTIONS        HATS AND RECORDS        ALMANAC" if touch.used else "ESC FOR OPTIONS  -  L FOR HATS AND RECORDS  -  B FOR THE ALMANAC"
 	if naming:
 		# checked every frame: the click made from a first tap arrives before the tap itself
 		keyboard.visible = touch.used
@@ -382,7 +429,7 @@ func _process(delta):
 	var player = Globals.player
 	if player and is_instance_valid(player):
 		for i in range(MAX_HEARTS):
-			hearts[i].visible = i < player.max_hp
+			hearts[i].visible = i < player.max_hp and Modes.current != "clock"
 			hearts[i].texture = HEART if i < player.hp else HEART_EMPTY
 		gauge.prog = player.get_bar_prog()
 		gauge.active = player.state == player.STATES.slowdown and not player.dead
@@ -401,6 +448,7 @@ func _process(delta):
 	update_boss_bar(rdelta)
 	update_toast(rdelta)
 	update_contract()
+	update_mode(rdelta)
 	
 	kills_num.text = "%03d" % Globals.score
 	if Globals.score > shown_score:
@@ -460,6 +508,10 @@ func update_boss_bar(rdelta):
 	boss_lag.rect_size.x = max(w, boss_lag.rect_size.x - rdelta * 45.0)
 
 func update_toast(rdelta):
+	if covered():
+		# wait for the menu to close
+		toast.visible = false
+		return
 	if toast_t <= 0.0:
 		toast.visible = false
 		if len(toasts) > 0:
@@ -489,6 +541,33 @@ func update_contract():
 	contract_num.text = "%d / %d" % [c["have"], c["goal"]]
 	contract_bar.rect_size.x = 49.0 * clamp(c["time"] / c["limit"], 0.0, 1.0)
 
+# Cogs, and what the timed and travelling modes add.
+func update_mode(rdelta):
+	var w = Globals.world
+	if not w or not is_instance_valid(w):
+		return
+	if w.cogs > shown_cogs:
+		cogs_punch = 1.0
+	shown_cogs = w.cogs
+	cogs_punch = max(0.0, cogs_punch - rdelta * 4.0)
+	cogs_num.text = str(w.cogs)
+	cogs_num.scale = Vector2(1, 1) * (1.0 + 0.3 * cogs_punch)
+	var timed = Modes.current == "clock" and not tut
+	lives_label.text = "TIME" if timed else "LIVES"
+	clock_num.visible = timed
+	clock_bar.visible = timed and not w.dead
+	if timed:
+		var low = w.clock <= 10.0
+		clock_num.text = Records.clock(ceil(w.clock))
+		clock_num.color = Globals.RED if low else Globals.CREAM
+		clock_fill.color = Globals.RED if low else Globals.CYAN
+		clock_fill.rect_size.x = 246.0 * clamp(w.clock / w.CLOCK_TIME, 0.0, 1.0)
+	place_label.text = "STOP %d" % w.stop_n if Modes.current == "tour" and not tut else "LOCATION"
+
+func on_shop_open(visit):
+	if not tut and not Globals.player.dead:
+		shop.open_shop(visit)
+
 func start_run():
 	tut = false
 	Sfx.play("ui_select")
@@ -506,7 +585,7 @@ func on_slowdown_started():
 
 # True while any menu is over the game.
 func covered():
-	return picker_open or naming or menu.open or locker.open or setup.open
+	return picker_open or naming or menu.open or locker.open or setup.open or almanac.open or shop.open
 
 func can_pause():
 	return not covered() and not get_tree().paused
@@ -529,20 +608,29 @@ func rebuild_edges(_id = null):
 			pos = Vector2(11 + (i % 3) * 17, 82 + (i / 3) * 13)
 		if len(Upgrades.order) > 24:
 			pos = Vector2(9 + (i % 4) * 13, 82 + (i / 4) * 13)
+		if len(Upgrades.order) > 32:
+			pos = Vector2(8 + (i % 5) * 10.2, 80 + (i / 5) * 11)
 		var icon = Sprite.new()
 		if id == "second" and Globals.player.second_used:
 			icon.modulate = Color(0.45, 0.45, 0.5, 0.7)
 		icon.texture = ICONS[id]
-		icon.scale = Vector2(0.14, 0.14)
+		icon.scale = Vector2(1, 1) * (0.115 if len(Upgrades.order) > 32 else 0.14)
 		icon.position = pos
 		edges.add_child(icon)
-		if Upgrades.level(id) > 1:
+		if Upgrades.level(id) > 1 and len(Upgrades.order) <= 32:
 			text(edges, "X" + str(Upgrades.level(id)), 3.4, Globals.CREAM, pos + (Vector2(2, 1.5) if tight else Vector2(6, - 1.5)))
 		i += 1
 
 func on_env_changed():
 	if Globals.env:
 		env_text.text = Globals.env["title"]
+		if Modes.current == "tour" and not tut:
+			show_place()
+
+func show_place():
+	banner.text = Globals.env["title"]
+	banner.color = Globals.env["accent"]
+	banner_t = 2.4
 
 func on_reset():
 	over_t = - 1.0
@@ -550,9 +638,7 @@ func on_reset():
 	over.visible = false
 	hazard_text.text = ""
 	rebuild_edges()
-	banner.text = Globals.env["title"]
-	banner.color = Globals.env["accent"]
-	banner_t = 2.4
+	show_place()
 
 func on_game_over():
 	var new_best = Modes.submit(Globals.score)
@@ -821,6 +907,14 @@ func _input(event):
 		locker.handle(event)
 		get_tree().set_input_as_handled()
 		return
+	if shop.open:
+		shop.handle(event)
+		get_tree().set_input_as_handled()
+		return
+	if almanac.open:
+		almanac.handle(event)
+		get_tree().set_input_as_handled()
+		return
 	if setup.open:
 		setup.handle(event)
 		get_tree().set_input_as_handled()
@@ -841,6 +935,9 @@ func _input(event):
 		return
 	if tut and not picker_open and event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_M:
 		setup.show_setup()
+		return
+	if tut and not picker_open and event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_B:
+		almanac.show_almanac()
 		return
 	if tut and not picker_open and event is InputEventMouseButton and event.pressed and event.button_index == BUTTON_LEFT:
 		title_tap(event.position)
@@ -877,9 +974,11 @@ func title_tap(at):
 		setup.show_setup()
 	elif Rect2(110, 190, 164, 11).has_point(at):
 		open_namer("", false)
-	elif Rect2(120, 201, 60, 14).has_point(at):
+	elif Rect2(98, 201, 50, 14).has_point(at):
 		menu.show_menu(false)
-	elif Rect2(180, 201, 94, 14).has_point(at):
+	elif Rect2(148, 201, 76, 14).has_point(at):
 		locker.show_locker()
+	elif Rect2(224, 201, 60, 14).has_point(at):
+		almanac.show_almanac()
 	else:
 		start_run()

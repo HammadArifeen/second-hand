@@ -20,9 +20,9 @@ var pace = 1.0 # below 1 while its owner is slowed
 
 const bullet_scene = preload("res://scenes/2d/bullet/bullet.tscn")
 # indexed by Enums.KINDS
-const SOUNDS = ["shot_pistol", "shot_shotgun", "shot_sniper", "shot_drone", "shot_pistol", "shot_shotgun", "shot_pistol", "shot_pistol", "shot_pistol", "shot_pistol", "shot_drone", "shot_pistol", "shot_pistol", "shot_drone"]
-const MUZZLE = [18.0, 26.0, 29.0, 14.0, 14.0, 26.0, 10.0, 18.0, 38.0, 10.0, 20.0, 18.0, 18.0, 13.0]
-const ORIGIN = [Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, - 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 4), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6)]
+const SOUNDS = ["shot_pistol", "shot_shotgun", "shot_sniper", "shot_drone", "shot_pistol", "shot_shotgun", "shot_pistol", "shot_pistol", "shot_pistol", "shot_pistol", "shot_drone", "shot_pistol", "shot_pistol", "shot_drone", "whirl", "shot_pistol", "shot_drone"]
+const MUZZLE = [18.0, 26.0, 29.0, 14.0, 14.0, 26.0, 10.0, 18.0, 38.0, 10.0, 20.0, 18.0, 18.0, 13.0, 12.0, 18.0, 10.0]
+const ORIGIN = [Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, - 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 4), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6), Vector2(0, 2.6)]
 
 func _ready():
 	self.data = data
@@ -57,13 +57,13 @@ func get_charge():
 	return clamp(1.0 - $ReloadTimer.time_left / 1.2, 0.0, 1.0)
 
 func _process(delta):
-	if pace < 1.0:
-		# hand back part of the time that just went by
+	if pace != 1.0:
+		# hand back part of the time that just went by, or take a little extra
 		for timer in [$FireTimer, $ReloadTimer]:
 			if not timer.is_stopped():
-				timer.start(timer.time_left + delta * (1.0 - pace))
+				timer.start(max(0.01, timer.time_left + delta * (1.0 - pace)))
 	if data.mode == Enums.TURRET_MODES.target:
-		var want = global_position.direction_to(Globals.player_gpos)
+		var want = global_position.direction_to(Globals.target_gpos())
 		if data.kind == Enums.KINDS.shield:
 			# the shield turns slowly, so it can be flanked
 			dir = Vector2.RIGHT.rotated(lerp_angle(dir.angle(), want.angle(), min(1.0, delta * 1.6)))
@@ -84,6 +84,8 @@ func pick_kind():
 		return "bomb"
 	if data.kind == Enums.KINDS.magician:
 		return "magic"
+	if data.kind == Enums.KINDS.juggler:
+		return "pin"
 	if data.kind == Enums.KINDS.sniper or data.boss:
 		return ""
 	var r = Globals.rng.randf()
@@ -120,6 +122,8 @@ func _on_FireTimer_timeout():
 			var opts = {}
 			if data.kind == Enums.KINDS.magician:
 				opts["curve"] = 1.1 if shots_left % 2 == 0 else - 1.1
+			elif data.kind == Enums.KINDS.juggler:
+				opts["boom"] = true
 			emit_bullet(bullet_dir, data.bullet_speed, dir, opts)
 		elif data.mode == Enums.TURRET_MODES.rotate:
 			bullet_dir = bullet_dir.rotated(i * TAU / data.bullets_per_fire)
@@ -143,8 +147,8 @@ func _on_ReloadTimer_timeout():
 # ---------------------------------------------------------------- boss
 # Every boss cycles three patterns, each built to be tagged in bulk. Below half health it rests less
 # between them and adds a fourth. BURSTS holds how many volleys each pattern has, per boss.
-const BURSTS = [[2, 14, 26, 16], [12, 3, 18, 30], [3, 3, 7, 2], [2, 3, 12, 2], [4, 3, 24, 2], [9, 6, 6, 14]]
-const ATTACKS = ["attack_boss", "attack_clock", "attack_demo", "attack_warden", "attack_dealer", "attack_double"]
+const BURSTS = [[2, 14, 26, 16], [12, 3, 18, 30], [3, 3, 7, 2], [2, 3, 12, 2], [4, 3, 24, 2], [9, 6, 6, 14], [9, 4, 14, 6], [2, 26, 2, 40]]
+const ATTACKS = ["attack_boss", "attack_clock", "attack_demo", "attack_warden", "attack_dealer", "attack_double", "attack_conductor", "attack_astronomer"]
 
 func enrage():
 	if enraged:
@@ -380,3 +384,75 @@ func lay_at(at):
 	if Globals.world_rect.grow( - 3.0).has_point(at) and not Globals.in_cover(at, 2.0):
 		emit_bullet(at.direction_to(Globals.player_gpos), 92.0, null, {"hang": 0.02}, at)
 		Fx.flash(at, Color(1, 0.4, 0.4), 9, 0.2)
+
+# The Conductor plays everything to a beat: five-line staves that sway, rings that swell, a fan that
+# keeps time from side to side; then notes that gather all round the player and come in together.
+const SCALE = [1.0, 1.122, 1.26, 1.335, 1.498, 1.682, 1.888, 2.0]
+
+func attack_conductor():
+	if pattern == 0:
+		var side = dir.tangent()
+		var from = global_position + ORIGIN[data.kind] + dir * 24.0 + side * sin(burst_left * 0.85) * 30.0
+		for i in range( - 2, 3):
+			emit_bullet(dir, 92.0, dir, {"kind": "note"}, from + side * i * 9.0)
+		play_note(burst_left)
+		return 0.26
+	elif pattern == 1:
+		var k = 3 - burst_left
+		ring(10 + 4 * k, 54.0 + 13.0 * k, {"kind": "note"})
+		spiral_a += 0.3
+		play_note(k * 2, 0.5)
+		return 0.5
+	elif pattern == 3:
+		var c = Globals.player_gpos
+		for i in range(9):
+			var at = c + Vector2.RIGHT.rotated(i * TAU / 9.0 + burst_left * 0.35) * 70.0
+			if Globals.world_rect.grow( - 3.0).has_point(at) and not Globals.in_cover(at, 2.0):
+				emit_bullet(at.direction_to(c), 90.0, null, {"kind": "note", "hang": 0.02}, at)
+				Fx.flash(at, Color("ff6ab0"), 8, 0.2)
+		play_note(burst_left, 0.75)
+		return 0.8
+	var swing = 0.55 if burst_left % 2 == 0 else - 0.55
+	for i in range( - 2, 3):
+		emit_bullet(dir.rotated(swing + i * 0.13), 100.0, dir, {"kind": "note"})
+	flash_muzzle()
+	play_note(4 if burst_left % 2 == 0 else 0)
+	return 0.3
+
+func play_note(step, pitch = 1.0):
+	Sfx.play_at("note", global_position, pitch * SCALE[int(abs(step)) % len(SCALE)], 0.0, 2.0)
+
+# The Astronomer: planets that circle and then fly off, a meteor shower across the room, a
+# constellation that fires star by star; then a black hole that drags the player in.
+func attack_astronomer():
+	if pattern == 0:
+		for i in range(14):
+			var outer = i % 2 == 0
+			emit_bullet(dir, 104.0 if outer else 84.0, null, {"kind": "planet", "orbit": {"a": i * TAU / 14.0, "r": 48.0 if outer else 30.0, "w": 2.2 if outer else - 2.8, "t": 1.3 + 0.06 * i}}, global_position)
+		Sfx.play_at("blink", global_position, 0.7, 0.03)
+		return 2.0
+	elif pattern == 1:
+		var r = Globals.world_rect
+		var slant = 0.5 if boss_step % 2 == 0 else - 0.5
+		var x = Globals.rng.randf_range(r.position.x - 60.0 * max(slant, 0.0) * 2.0, r.end.x + 60.0 * max( - slant, 0.0) * 2.0)
+		x = clamp(x, r.position.x + 3.0, r.end.x - 3.0)
+		emit_bullet(Vector2(slant, 1.0).normalized(), 112.0, null, {"kind": "star"}, Vector2(x, r.position.y + 3.0))
+		if burst_left % 3 == 0:
+			Sfx.play_at("whirl", Vector2(x, 20), 1.3, 0.1)
+		return 0.11
+	elif pattern == 3:
+		for k in range(3):
+			emit_bullet(Vector2.RIGHT.rotated(spiral_a + k * TAU / 3.0), 70.0, null, {"kind": "planet"})
+		spiral_a += 0.31
+		if burst_left % 4 == 0:
+			Sfx.play_at("whirl", global_position, 0.6, 0.05)
+		return 0.15
+	var c = Globals.player_gpos
+	var turn = Globals.rng.randf() * TAU
+	for i in range(7):
+		var at = c + Vector2.RIGHT.rotated(turn + i * TAU * 3.0 / 7.0) * 72.0
+		if Globals.world_rect.grow( - 3.0).has_point(at) and not Globals.in_cover(at, 2.0):
+			emit_bullet(at.direction_to(c), 118.0, null, {"kind": "star", "hang": 0.02, "pause": 0.55 + 0.16 * i}, at)
+			Fx.flash(at, Color("ffe27a"), 9, 0.25)
+	Sfx.play_at("bell", c, 1.6, 0.03)
+	return 1.9

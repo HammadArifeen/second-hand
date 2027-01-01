@@ -25,6 +25,8 @@ const NAMES = {
 	"tower": "THE PENDULUM",
 	"lab": "TIME LEAK",
 	"theatre": "FALLING LIGHTS",
+	"carnival": "ROUND AND ROUND",
+	"rink": "FRESH ICE",
 }
 
 const DARK_SHADER = """
@@ -60,6 +62,10 @@ const LEAK_TIME = 8.0
 var lamps = [] # theatre: [position, time it lands, landed]
 const LAMP_FALL = 1.2
 const LAMP_R = 16.0
+const RIDE = Vector2(192, 128) # the carousel's turntable
+const RIDE_R = 55.0
+const RIDE_TIME = 9.0
+const ICE_TIME = 8.0
 
 func _ready():
 	name = "Hazards"
@@ -95,6 +101,8 @@ func clear():
 	Globals.wind = Vector2.ZERO
 	Globals.slow_factor = 1.0
 	Globals.leak = {}
+	Globals.spin = {}
+	Globals.ice = false
 	lamps = []
 	spots = []
 	beams = []
@@ -103,7 +111,7 @@ func clear():
 
 func finish():
 	clear()
-	timer = Globals.rng.randf_range(15.0, 22.0) * (0.5 if Modes.is_on("season") else 1.0)
+	timer = Globals.rng.randf_range(15.0, 22.0) * (0.5 if Modes.is_on("season") else 1.0) * (0.5 if Upgrades.level("jinx") > 0 else 1.0)
 
 func _process(delta):
 	if not Globals.world or Globals.world.dead:
@@ -125,6 +133,8 @@ func start():
 	Sfx.play("hazard")
 	Signals.emit_signal("announce", NAMES[active])
 	if active == "rooftop":
+		wind_dir = 1.0 if Globals.rng.randf() < 0.5 else - 1.0
+	elif active == "carnival":
 		wind_dir = 1.0 if Globals.rng.randf() < 0.5 else - 1.0
 	elif active == "kitchen":
 		spots = []
@@ -360,6 +370,22 @@ func run_theatre(_delta):
 	if not busy:
 		finish()
 
+# ---------------------------------------------------------------- carnival: the carousel
+# The turntable carries whoever stands on it, and bends the bullets that cross it.
+func run_carnival(_delta):
+	if t > RIDE_TIME:
+		finish()
+		return
+	var k = clamp(min(t - 1.0, RIDE_TIME - t) * 0.9, 0.0, 1.0)
+	if k > 0.0:
+		Globals.spin = {"c": RIDE, "r": RIDE_R, "w": 1.5 * wind_dir * k}
+
+# ---------------------------------------------------------------- rink: fresh ice
+func run_rink(_delta):
+	Globals.ice = t > 1.0 and t < ICE_TIME
+	if t > ICE_TIME:
+		finish()
+
 # ---------------------------------------------------------------- telegraphs
 func warn(pos, blink = true):
 	if blink and int(t * 8.0) % 2 == 0:
@@ -454,6 +480,23 @@ func _draw():
 				var fall = (k - 0.55) / 0.45
 				var size = Vector2(30, 30) * lerp(1.5, 1.0, fall)
 				draw_texture_rect(TEX_LAMP, Rect2(lamp[0] + Vector2(0, - 90.0 * (1.0 - fall * fall)) - size / 2, size), false, Color(1, 1, 1, min(1.0, fall * 4.0)))
+	elif active == "carnival":
+		if t < 1.0:
+			draw_arc(RIDE, RIDE_R, 0, TAU, 60, Color(1, 0.85, 0.3, 0.4 + 0.5 * abs(sin(t * 10.0))), 2.0, true)
+		for i in range(6): # arrows showing which way it turns
+			var a = i * TAU / 6.0 + t * 1.5 * wind_dir
+			var tip = RIDE + Vector2.RIGHT.rotated(a + 0.16 * wind_dir) * (RIDE_R + 5.0)
+			for s in [ - 3.5, 3.5]:
+				draw_line(RIDE + Vector2.RIGHT.rotated(a) * (RIDE_R + 5.0 + s), tip, Color(1, 0.95, 0.7, 0.85), 1.8, true)
+	elif active == "rink":
+		var k = clamp(min(t, ICE_TIME - t) * 1.5, 0.0, 1.0)
+		draw_rect(Globals.world_rect, Color(0.75, 0.95, 1.0, 0.22 * k))
+		for i in range(9): # a shine sweeping over the wet ice
+			var x = fposmod(i * 34.0 + t * 46.0, 306.0) + 38.0
+			var a = Vector2(x + 12, 16)
+			var b = Vector2(x - 12, 240)
+			if x > 78.0 and x < 306.0:
+				draw_line(a, b, Color(1, 1, 1, 0.16 * k), 3.0 if i % 2 == 0 else 1.2, true)
 	elif active == "docks":
 		if t < 1.5:
 			var s = spots[0]

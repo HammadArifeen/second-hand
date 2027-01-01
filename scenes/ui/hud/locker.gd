@@ -7,8 +7,8 @@ const Rig = preload("res://scripts/rig.gd")
 const MUTED = Color("7d8799")
 const CX = 192.0
 const COLS = 10
-const CELL = Vector2(28, 29)
-const MID = Vector2(224, 56) # middle of the grid's first row
+const CELL = Vector2(28, 21)
+const MID = Vector2(224, 46) # middle of the grid's first row
 const CLOSE = Rect2(330, 8, 46, 16)
 
 var open = false
@@ -32,21 +32,21 @@ func _ready():
 	for i in range(len(list)):
 		var s = Sprite.new()
 		s.texture = load("res://assets/gfx/p_hat_" + list[i]["id"] + ".png")
-		s.scale = Vector2(0.23, 0.23)
+		s.scale = Vector2(0.2, 0.2)
 		s.position = cell(i)
 		add_child(s)
 		icons.append(s)
 	rig = Rig.new()
 	add_child(rig)
 	rig.setup("hitman", 2.0)
-	rig.position = Vector2(46, 74)
+	rig.position = Vector2(46, 72)
 	title = text("", 6, Globals.GOLD, Vector2(CX, 108), 1)
 	detail = text("", 4.4, Globals.CREAM, Vector2(CX, 120), 1)
 	progress = text("", 4, MUTED, Vector2(CX, 138), 1)
-	text("RECORDS", 6, Globals.CREAM, Vector2(CX, 156), 1)
-	for i in range(10):
+	text("RECORDS", 6, Globals.CREAM, Vector2(CX, 154), 1)
+	for i in range(12):
 		var x = 70.0 + (i % 2) * 130.0
-		var y = 170.0 + (i / 2) * 11.0
+		var y = 167.0 + (i / 2) * 10.0
 		numbers.append([text("", 4.2, MUTED, Vector2(x, y)), text("", 4.2, Globals.CREAM, Vector2(x + 114, y), 2)])
 	text("ARROWS OR WASD TO LOOK  -  SPACE TO WEAR  -  ESC TO CLOSE", 3.6, MUTED, Vector2(CX, 232), 1)
 
@@ -57,7 +57,7 @@ func text(string, size, color, pos, align = 0):
 	add_child(node)
 	return node
 
-# The middle of each hat's square. The second row is one shorter, so it is centred.
+# The middle of each hat's square. A shorter last row is centred.
 func cell(i):
 	var row = i / COLS
 	var in_row = min(COLS, len(list) - row * COLS)
@@ -104,7 +104,8 @@ func refresh():
 		["KILLS", Records.get_stat("kills")], ["BOSSES BEATEN", bosses], 
 		["BULLETS RETURNED", Records.get_stat("returned")], ["BEST RETURN", "X" + str(Records.get_stat("best_return"))], 
 		["NEAR MISSES", Records.get_stat("grazes")], ["LOCATIONS MASTERED", "%d / %d" % [len(Records.visited), len(Environments.LIST)]], 
-		["CONTRACTS PAID", Records.get_stat("contracts")], ["BEST BOSS RUSH", Records.get_stat("best_rush")]]
+		["CONTRACTS PAID", Records.get_stat("contracts")], ["BEST BOSS RUSH", Records.get_stat("best_rush")], 
+		["BEST TWO MINUTES", Records.get_stat("best_clock")], ["LONGEST TOUR", "%d STOPS" % Records.get_stat("best_tour")]]
 	for i in range(len(rows)):
 		numbers[i][0].text = rows[i][0]
 		numbers[i][1].text = str(rows[i][1])
@@ -137,7 +138,7 @@ func _process(delta):
 	rig.aim = Vector2(sin(t * 0.9), 0.5)
 	rig.tick(rdelta)
 	for i in range(len(icons)):
-		icons[i].scale = Vector2(0.23, 0.23) * (1.2 + 0.05 * sin(t * 5.0) if i == selected else 1.0)
+		icons[i].scale = Vector2(0.2, 0.2) * (1.2 + 0.05 * sin(t * 5.0) if i == selected else 1.0)
 	if Input.is_action_just_pressed("left"):
 		select(selected - 1)
 	elif Input.is_action_just_pressed("right"):
@@ -166,7 +167,7 @@ func handle(event):
 
 func _draw():
 	draw_rect(Rect2(Vector2.ZERO, Globals.window_size), Color(0.035, 0.045, 0.07, 0.96))
-	draw_rect(Rect2(18, 40, 56, 60), Color(0.08, 0.11, 0.15))
+	draw_rect(Rect2(18, 38, 56, 60), Color(0.08, 0.11, 0.15))
 	draw_rect(CLOSE, Color(0.1, 0.13, 0.18))
 	for i in range(len(list)):
 		var r = Rect2(cell(i) - CELL / 2 + Vector2(1.5, 1.5), CELL - Vector2(3, 3))

@@ -29,6 +29,12 @@ const DEFS = {
 	"sentry": {"body": "body_sentry", "h": 13.0, "w": 11.0, "eyes": "blank", "eyes_y": 0.0, "hat": "blank", "hat_y": 0.0, "hand": "blank", "item": "nub", "reach": 6.5},
 	"boss_dealer": {"body": "body_dealer", "h": 15.5, "w": 14.6, "eyes": "eyes_sly", "eyes_y": - 3.4, "hat": "hat_visor", "hat_y": - 9.6, "hand": "hand", "item": "cards", "reach": 8.0},
 	"boss_double": {"body": "body_double", "h": 12.5, "w": 11.0, "eyes": "eyes_red", "eyes_y": - 2.7, "hat": "hat_double", "hat_y": - 8.0, "hand": "hand", "item": "pistol", "reach": 7.5},
+	"juggler": {"body": "body_juggler", "h": 12.8, "w": 10.8, "eyes": "eyes", "eyes_y": - 2.7, "hat": "hat_jester", "hat_y": - 7.0, "hand": "hand", "item": "pin", "reach": 4.5},
+	"captain": {"body": "body_captain", "h": 13.2, "w": 12.0, "eyes": "eyes_stern", "eyes_y": - 2.9, "hat": "hat_admiral", "hat_y": - 7.8, "hand": "glove", "item": "megaphone", "reach": 5.0},
+	"doll": {"body": "body_doll", "h": 14.0, "w": 13.0, "eyes": "eyes_doll", "eyes_y": - 2.9, "hat": "blank", "hat_y": 0.0, "hand": "blank", "item": "blank", "reach": 3.0},
+	"boss_conductor": {"body": "body_conductor", "h": 16.0, "w": 14.0, "eyes": "eyes_grand", "eyes_y": - 3.4, "hat": "hat_maestro", "hat_y": - 8.4, "hand": "glove", "item": "baton_c", "reach": 7.0},
+	"boss_astronomer": {"body": "body_astronomer", "h": 15.5, "w": 15.0, "eyes": "eyes", "eyes_y": - 3.4, "hat": "hat_planet", "hat_y": - 9.6, "hand": "hand", "item": "telescope", "reach": 7.0, "grip2": 6.0},
+	"broker": {"body": "body_broker", "h": 13.0, "w": 13.0, "eyes": "eyes_sly", "eyes_y": - 2.9, "hat": "hat_broker", "hat_y": - 8.8, "hand": "hand", "item": "blank", "reach": 6.0},
 }
 
 var kind = ""

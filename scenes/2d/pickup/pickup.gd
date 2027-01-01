@@ -11,6 +11,7 @@ const KIND_TEX = {
 	"armor": preload("res://assets/gfx/p_pk_armor.png"), 
 	"freeze": preload("res://assets/gfx/p_pk_freeze.png"), 
 	"double": preload("res://assets/gfx/p_pk_double.png"), 
+	"purse": preload("res://assets/gfx/p_pk_purse.png"), 
 }
 
 var t = 0.0

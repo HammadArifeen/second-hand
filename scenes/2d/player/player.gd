@@ -1,6 +1,7 @@
 extends Area2D
 
 const Rig = preload("res://scripts/rig.gd")
+const DECOY = preload("res://scenes/2d/player/decoy.gd")
 
 const HURT_R = 2.6
 const BASE_TAG_R = 7.0
@@ -29,6 +30,13 @@ var walking = false
 var echoes = [] # shots Echo will repeat: [position, direction, sender]
 var echo_t = 0.0
 const ECHO_TIME = 0.45
+var glide = Vector2.ZERO # current velocity; only differs from the one asked for on ice
+var stall_n = 0 # stalls so far, for the cuckoo clock
+var stall_from = Vector2.ZERO # where the current stall began
+var stones = [0.0, 0.0] # seconds until each satellite is back
+var stone_a = 0.0
+const STONE_R = 19.0
+const STONE_TIME = 4.0
 const STOPWATCH_MIN = 0.34 # charge the stopwatch needs before it can start
 var max_hp = 3
 
@@ -140,6 +148,8 @@ func apply_upgrades():
 		slow_stretch *= 1.4
 	elif Modes.watch == "alarm":
 		slow_stretch *= 0.65
+	if Upgrades.level("cracked") > 0:
+		slow_stretch *= 1.5
 	if Modes.current == "oneshot":
 		max_time *= 0.75
 	if Modes.is_on("double"):
@@ -148,13 +158,23 @@ func apply_upgrades():
 	var move = 1.0 + 0.12 * Upgrades.level("speed")
 	speed = BASE_SPEED * move
 	dash_speed = BASE_DASH_SPEED * move
-	max_hp = max(1, 3 + Upgrades.level("life") - Upgrades.level("glass"))
-	if Modes.current == "oneshot":
+	max_hp = max(1, 3 + Upgrades.level("life") - Upgrades.level("glass") - Upgrades.level("blood"))
+	if Modes.current in ["oneshot", "clock"]:
 		max_hp = 1
 
 # Deep Pockets makes everything that runs on a timer last longer.
 func lasting():
-	return 1.0 + 0.5 * Upgrades.level("pockets")
+	return (1.0 + 0.5 * Upgrades.level("pockets")) * (1 + Upgrades.level("jinx"))
+
+# The cuckoo clock saves up: every third stall is the long one.
+func grand():
+	return Modes.watch == "cuckoo" and stall_n % 3 == 0
+
+# How long this stall is, next to an ordinary one.
+func stretch():
+	if Modes.watch != "cuckoo":
+		return slow_stretch
+	return slow_stretch * (2.0 if grand() else 0.8)
 
 # The stopwatch waits for the player instead of going off by itself.
 func by_hand():
@@ -167,7 +187,7 @@ func on_upgrade(id):
 	apply_upgrades()
 	if id == "life":
 		self.hp = max_hp
-	if id == "glass":
+	if id == "glass" or id == "blood":
 		hp = min(hp, max_hp)
 	if id == "shield":
 		shield_ready = true
@@ -189,7 +209,12 @@ func _process(delta):
 		if (self.state != STATES.slowdown and not by_hand() and time >= max_time) or (release and ready_to_stall()):
 			self.state = STATES.slowdown
 			Globals.tags = 0
+			stall_n += 1
+			stall_from = global_position
 			Sfx.play("slow_start")
+			if grand():
+				Sfx.play("cuckoo")
+				Signals.emit_signal("popup", "CUCKOO!", global_position, Globals.GOLD)
 			rig.pop(0.4)
 			Signals.emit_signal("shake", 2.0)
 			Signals.emit_signal("slowdown_started")
@@ -208,12 +233,15 @@ func _process(delta):
 			Signals.emit_signal("returned", Globals.tags, global_position)
 			Fx.ring(global_position, Globals.CYAN, tag_r, 60, 0.35)
 			aftershock()
+			if Globals.tags >= 5:
+				time = min(max_time * 0.9, time + 0.25 * Upgrades.level("encore") * max_time)
+			leave_decoy()
 			$GhostBuffer.start()
 		
 		release = false
 		if self.state == STATES.slowdown:
 			# a stall always lasts BASE_CHARGE_TIME * slow_stretch real seconds, however fast the watch winds
-			time -= delta / dash_slowdown / slow_stretch * max_time / BASE_CHARGE_TIME
+			time -= delta / dash_slowdown / stretch() * max_time / BASE_CHARGE_TIME
 		else:
 			time += delta * winding()
 			if not by_hand():
@@ -222,6 +250,8 @@ func _process(delta):
 		heartbeat(rdelta)
 		repeat_shots(delta)
 		keep_trail(rdelta)
+		if Upgrades.level("orbit") > 0:
+			turn_stones(delta)
 		
 		if Upgrades.level("shield") > 0 and not shield_ready:
 			shield_timer -= delta
@@ -244,7 +274,12 @@ func _process(delta):
 	walking = dir.length() > 0.2
 	
 	if not dead or $DieTimer.is_stopped():
-		self.position += dir * (dash_speed if state == STATES.slowdown else speed) * rdelta * (1.35 if rush_t > 0.0 else 1.0) * (1.3 if slip_t > 0.0 else 1.0) * Globals.slow_factor * Globals.drag(global_position)
+		var want = dir * (dash_speed if state == STATES.slowdown else speed) * (1.35 if rush_t > 0.0 else 1.0) * (1.3 if slip_t > 0.0 else 1.0) * Globals.slow_factor * Globals.drag(global_position)
+		# on fresh ice it takes a while to get going, and to stop
+		glide = glide.linear_interpolate(want, min(1.0, rdelta * (4.0 if state == STATES.slowdown else 1.9))) if Globals.ice else want
+		self.position += glide * rdelta + Globals.carry(global_position, delta)
+		if Globals.pull.size() > 0 and not dead and global_position.distance_to(Globals.pull["c"]) > 18.0:
+			self.position += global_position.direction_to(Globals.pull["c"]) * Globals.pull["k"] * delta
 	self.position.x = clamp(self.position.x, bounds.position.x, bounds.end.x)
 	self.position.y = clamp(self.position.y, bounds.position.y, bounds.end.y)
 	self.position = Globals.push_out(self.position, 5.0)["pos"]
@@ -280,9 +315,42 @@ func press():
 		release = true
 
 func winding():
+	var k = 1.0 + 0.4 * Upgrades.level("last") if hp == 1 and max_hp > 1 else 1.0
 	if Modes.watch == "step":
-		return 1.6 if walking else 0.2
-	return 1.0
+		k *= 1.6 if walking else 0.2
+	return k
+
+# Afterimage.
+func leave_decoy():
+	var lvl = Upgrades.level("decoy")
+	if lvl <= 0:
+		return
+	var decoy = Node2D.new()
+	decoy.set_script(DECOY)
+	decoy.left = 2.0 * lvl + (1.0 if Upgrades.level("mirage") > 0 else 0.0)
+	decoy.bang = Upgrades.level("mirage") > 0
+	Signals.emit_signal("spawn", decoy, stall_from)
+
+func stone_at(i):
+	return Vector2.RIGHT.rotated(stone_a + i * PI) * STONE_R
+
+# Satellites. They let bullets be during a stall, when the player wants to tag them.
+func turn_stones(delta):
+	stone_a = fmod(stone_a + delta * 3.4, TAU)
+	for i in range(len(stones)):
+		stones[i] = max(0.0, stones[i] - delta)
+	if state == STATES.slowdown:
+		return
+	for node in Globals.world.get_children():
+		if not node.has_method("hurts_player") or node.dead or not node.hurts_player():
+			continue
+		for i in range(len(stones)):
+			if stones[i] <= 0.0 and node.global_position.distance_to(global_position + stone_at(i)) < 6.5:
+				stones[i] = STONE_TIME
+				Sfx.play_at("block", node.global_position, 1.4, 0.05)
+				Fx.chunks(node.global_position, Color("b98cff"), 5, 130, 0.7)
+				node.die()
+				break
 
 func keep_trail(rdelta):
 	trail_t -= rdelta
@@ -355,7 +423,7 @@ func graze(gpos):
 func on_tag():
 	var lvl = Upgrades.level("borrowed")
 	if lvl > 0 and state == STATES.slowdown:
-		time = min(max_time, time + BORROW_TIME * lvl * max_time / BASE_CHARGE_TIME / slow_stretch)
+		time = min(max_time, time + BORROW_TIME * lvl * max_time / BASE_CHARGE_TIME / stretch())
 
 # Ends the run from the pause menu.
 func give_up():
@@ -444,6 +512,11 @@ func melee_hit():
 		Fx.chunks(global_position, Globals.GOLD, 8, 160)
 		self.state = STATES.ghost
 		return true
+	if Modes.current == "clock":
+		# nothing to lose here but time
+		Globals.world.lose_time()
+		hurt()
+		return true
 	self.hp -= 1
 	return true
 
@@ -466,6 +539,10 @@ func give(kind):
 		Signals.emit_signal("popup", "ARMOR", global_position, Globals.GOLD)
 	elif kind == "recall":
 		recall()
+	elif kind == "purse":
+		Globals.world.earn(8)
+		Sfx.play("coin")
+		Signals.emit_signal("popup", "COG POUCH", global_position, Globals.GOLD)
 	elif kind == "double":
 		double_t = DOUBLE_TIME * lasting()
 		most["double"] = double_t
@@ -508,6 +585,11 @@ func _draw():
 		draw_arc(Vector2.ZERO, 15.5, - PI / 2, - PI / 2 + TAU * magnet_t / most["magnet"], 32, Color("b98cff"), 1.6, true)
 	if double_t > 0.0:
 		draw_arc(Vector2.ZERO, 18.0, - PI / 2, - PI / 2 + TAU * double_t / most["double"], 32, Color("ff8aa0"), 1.6, true)
+	if Upgrades.level("orbit") > 0:
+		for i in range(len(stones)):
+			var k = 1.0 if stones[i] <= 0.0 else 0.35
+			draw_circle(stone_at(i), 3.9 * k, Globals.INK)
+			draw_circle(stone_at(i), 2.9 * k, Color(0.73, 0.55, 1.0, 1.0 if k == 1.0 and state != STATES.slowdown else 0.5))
 
 func set_hp(new):
 	new = min(new, max_hp)
@@ -545,16 +627,19 @@ func set_hp(new):
 	elif diff < 0:
 		if Upgrades.level("spite") > 0:
 			spite()
-		Sfx.play("hurt")
-		flash = 1.0
-		rig.hit()
-		Globals.hitstop = 0.12
-		self.state = STATES.ghost
-		Fx.chunks(global_position, Globals.RED, 8, 190, 1.0)
-		Fx.puff(global_position, Color(1, 1, 1), 14, 0.12)
-		Fx.ring(global_position, Globals.RED, 6, 46, 0.3)
-		Signals.emit_signal("shake", 3.0)
-		Signals.emit_signal("player_hurt")
+		hurt()
+
+func hurt():
+	Sfx.play("hurt")
+	flash = 1.0
+	rig.hit()
+	Globals.hitstop = 0.12
+	self.state = STATES.ghost
+	Fx.chunks(global_position, Globals.RED, 8, 190, 1.0)
+	Fx.puff(global_position, Color(1, 1, 1), 14, 0.12)
+	Fx.ring(global_position, Globals.RED, 6, 46, 0.3)
+	Signals.emit_signal("shake", 3.0)
+	Signals.emit_signal("player_hurt")
 
 func spite():
 	for node in Globals.world.get_children():
@@ -583,6 +668,9 @@ func on_reset():
 	trail = []
 	echoes = []
 	slip_t = 0.0
+	stall_n = 0
+	glide = Vector2.ZERO
+	stones = [0.0, 0.0]
 	second_used = false
 	self.hp = max_hp
 	dead = false

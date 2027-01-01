@@ -14,15 +14,24 @@ const CHALLENGES = [
 	{"id": "warden", "name": "JAILBREAK", "desc": "BEAT THE WARDEN", "stat": "boss_3", "goal": 1},
 	{"id": "visor", "name": "HOUSE LOSES", "desc": "BEAT THE DEALER", "stat": "boss_4", "goal": 1},
 	{"id": "double", "name": "ONLY ONE OF ME", "desc": "BEAT THE DOUBLE", "stat": "boss_5", "goal": 1},
+	{"id": "maestro", "name": "OUT OF TUNE", "desc": "BEAT THE CONDUCTOR", "stat": "boss_6", "goal": 1},
+	{"id": "planet", "name": "LIGHTS OUT", "desc": "BEAT THE ASTRONOMER", "stat": "boss_7", "goal": 1},
 	{"id": "beanie", "name": "CAUGHT RED HANDED", "desc": "STOP 10 THIEVES", "stat": "thieves", "goal": 10},
 	{"id": "wizard", "name": "NO MORE TRICKS", "desc": "BEAT 15 MAGICIANS", "stat": "magicians", "goal": 15},
 	{"id": "bowler", "name": "OUT OF OFFICE", "desc": "BEAT 15 TIME AGENTS", "stat": "agents", "goal": 15},
 	{"id": "cap", "name": "UNION DISPUTE", "desc": "BEAT 10 ENGINEERS", "stat": "engineers", "goal": 10},
+	{"id": "jester", "name": "DROPPED ONE", "desc": "BEAT 15 JUGGLERS", "stat": "jugglers", "goal": 15},
+	{"id": "admiral", "name": "MUTINY", "desc": "BEAT 10 CAPTAINS", "stat": "captains", "goal": 10},
+	{"id": "scarf", "name": "ALL THE WAY DOWN", "desc": "OPEN 10 NESTING DOLLS TO THE LAST ONE", "stat": "dolls", "goal": 10},
 	{"id": "headband", "name": "CLOSE CALLS", "desc": "100 NEAR MISSES", "stat": "grazes", "goal": 100},
 	{"id": "beret", "name": "RETURN TO SENDER", "desc": "RETURN 12 BULLETS AT ONCE", "stat": "best_return", "goal": 12},
-	{"id": "riot", "name": "WELL TRAVELLED", "desc": "GET 10 KILLS IN EVERY LOCATION", "stat": "places", "goal": 12},
+	{"id": "riot", "name": "WELL TRAVELLED", "desc": "GET 10 KILLS IN EVERY LOCATION", "stat": "places", "goal": 14},
+	{"id": "broker", "name": "GOOD CUSTOMER", "desc": "BUY 12 THINGS FROM THE PAWNBROKER", "stat": "bought", "goal": 12},
 	{"id": "cowboy", "name": "HIGH NOON", "desc": "BEAT 5 BOSSES IN ONE BOSS RUSH", "stat": "best_rush", "goal": 5},
+	{"id": "propeller", "name": "AGAINST THE CLOCK", "desc": "25 KILLS IN TWO MINUTES", "stat": "best_clock", "goal": 25},
+	{"id": "explorer", "name": "FREQUENT FLYER", "desc": "REACH THE 6TH STOP OF A WORLD TOUR", "stat": "best_tour", "goal": 6},
 	{"id": "party", "name": "REGULAR", "desc": "GET 10 KILLS IN 5 DAILY RUNS", "stat": "dailies", "goal": 5},
+	{"id": "scholar", "name": "WELL READ", "desc": "BEAT ONE OF EVERYTHING IN THE ALMANAC", "stat": "almanac", "goal": 23},
 	{"id": "halo", "name": "UNTOUCHED", "desc": "25 KILLS WITHOUT A SCRATCH", "stat": "flawless", "goal": 25},
 	{"id": "crown", "name": "HIGH ROLLER", "desc": "50 KILLS IN ONE RUN", "stat": "best_run", "goal": 50},
 	{"id": "gold", "name": "SOLID GOLD", "desc": "100 KILLS IN ONE RUN", "stat": "best_run", "goal": 100},
@@ -31,7 +40,13 @@ const CHALLENGES = [
 # Where each hat sits on the player's head.
 const HATS = {"fedora": - 8.0, "tophat": - 9.4, "gear": - 9.4, "hard": - 7.6, "warden": - 7.6, "beanie": - 7.0, 
 	"wizard": - 9.0, "headband": - 7.6, "beret": - 8.2, "riot": - 7.4, "halo": - 9.0, "crown": - 8.6, "gold": - 8.0, 
-	"visor": - 7.6, "double": - 8.2, "bowler": - 8.0, "cap": - 7.0, "cowboy": - 8.0, "party": - 9.0}
+	"visor": - 7.6, "double": - 8.2, "bowler": - 8.0, "cap": - 7.0, "cowboy": - 8.0, "party": - 9.0, 
+	"maestro": - 7.4, "planet": - 8.8, "jester": - 7.4, "admiral": - 7.8, "scarf": - 5.4, "propeller": - 7.6, 
+	"explorer": - 7.8, "broker": - 8.8, "scholar": - 7.8}
+
+# Kinds with a counter of their own, for the challenges.
+const COUNTERS = {Enums.KINDS.thief: "thieves", Enums.KINDS.magician: "magicians", Enums.KINDS.agent: "agents", 
+	Enums.KINDS.engineer: "engineers", Enums.KINDS.juggler: "jugglers", Enums.KINDS.captain: "captains", Enums.KINDS.doll: "dolls"}
 
 var stats = {}
 var visited = []
@@ -64,12 +79,23 @@ func _process(delta):
 func get_stat(id):
 	if id == "places":
 		return len(visited)
+	if id == "almanac":
+		var met = 0
+		for k in Enums.KINDS.values():
+			met += 1 if k != Enums.KINDS.boss and beaten(k) > 0 else 0
+		for i in range(len(Enums.BOSS_NAMES)):
+			met += 1 if int(stats.get("boss_" + str(i), 0)) > 0 else 0
+		return met
 	if id == "bosses":
 		var n = 0
 		for i in range(len(Enums.BOSS_NAMES)):
 			n += int(stats.get("boss_" + str(i), 0))
 		return n
 	return int(stats.get(id, 0))
+
+# How many of a kind have been beaten. Saves from before the almanac only counted some of them.
+func beaten(kind):
+	return int(max(int(stats.get("kind_" + str(kind), 0)), int(stats.get(COUNTERS[kind], 0)) if COUNTERS.has(kind) else 0))
 
 func add(id, amount = 1):
 	stats[id] = get_stat(id) + amount
@@ -145,19 +171,19 @@ func on_defeated(data):
 	if data.kind == Enums.KINDS.boss:
 		run["bosses"] += 1
 		add("boss_" + str(data.boss_type))
-	elif data.kind == Enums.KINDS.thief:
-		add("thieves")
-	elif data.kind == Enums.KINDS.magician:
-		add("magicians")
-	elif data.kind == Enums.KINDS.agent:
-		add("agents")
-	elif data.kind == Enums.KINDS.engineer:
-		add("engineers")
+		return
+	stats["kind_" + str(data.kind)] = beaten(data.kind) + 1
+	if COUNTERS.has(data.kind):
+		add(COUNTERS[data.kind])
+	check()
 
 # Called by the world once the kill has been counted.
 func on_score(score):
 	if Modes.current == "rush":
 		peak("best_rush", score)
+		return
+	if Modes.current == "clock":
+		peak("best_clock", score)
 		return
 	if Modes.current == "daily" and score >= 10 and get_stat("last_daily") != Modes.today():
 		stats["last_daily"] = Modes.today()
@@ -165,7 +191,7 @@ func on_score(score):
 	peak("best_run", score)
 	if not run["hurt"]:
 		peak("flawless", score)
-	if score >= 10 and Globals.env and not visited.has(Globals.env["key"]):
+	if score >= 10 and Modes.current != "tour" and Globals.env and not visited.has(Globals.env["key"]):
 		visited.append(Globals.env["key"])
 		check()
 

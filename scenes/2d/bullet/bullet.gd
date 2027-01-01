@@ -10,6 +10,10 @@ const TEX_KIND = {
 	"gold": preload("res://assets/gfx/p_bullet_gold.png"), 
 	"magic": preload("res://assets/gfx/p_bullet_magic.png"), 
 	"card": preload("res://assets/gfx/p_bullet_card.png"), 
+	"pin": preload("res://assets/gfx/p_bullet_pin.png"), 
+	"note": preload("res://assets/gfx/p_bullet_note.png"), 
+	"planet": preload("res://assets/gfx/p_bullet_planet.png"), 
+	"star": preload("res://assets/gfx/p_bullet_star.png"), 
 }
 
 var sender
@@ -45,6 +49,11 @@ var curve = 0.0 # radians per second it bends while fresh
 var hang = 0.0 # when set, it stops at this age, then takes aim at the player
 const CURVE_TIME = 1.7
 const HANG_TIME = 0.75
+var pause = HANG_TIME # how long it hangs there
+var boom = false # flies out, stops, and comes back to whoever threw it
+var orbit = {} # circles its sender first: {"a", "r", "w", "t"}, for t seconds
+const BOOM_OUT = 1.1
+var links = 0 # times Chain Reaction has passed this one on
 
 var sprite: Sprite
 var born = 0.0
@@ -81,6 +90,8 @@ func _ready():
 	enemy_speed *= slowed()
 	if Modes.is_on("rain"):
 		enemy_speed *= 1.2
+	if Upgrades.level("hot") > 0:
+		enemy_speed *= 1.15
 
 # Cold Snap takes a tenth off every enemy bullet's speed per level.
 func slowed():
@@ -89,7 +100,7 @@ func slowed():
 # Makes this a returned (player-owned) bullet with the current upgrades applied.
 func arm_return():
 	state = STATES.shot_player
-	if kind == "magic" or kind == "card":
+	if kind in ["magic", "card", "pin", "note", "planet", "star"]:
 		kind = ""
 	sprite.texture = TEX_KIND[kind] if kind != "" else TEX_RETURN
 	sprite.scale = Vector2(0.25, 0.25)
@@ -98,6 +109,8 @@ func arm_return():
 		damage *= 1.5
 	if Upgrades.level("glass") > 0:
 		damage *= 2.0
+	if Upgrades.level("hot") > 0:
+		damage *= 1.6
 	if kind == "bomb":
 		damage *= 2.0
 	if echo:
@@ -132,14 +145,27 @@ func _process(delta):
 		if curve != 0.0 and time < CURVE_TIME:
 			dir = dir.rotated(curve * delta)
 		if hang > 0.0 and time > hang:
-			hanging = time < hang + HANG_TIME
+			hanging = time < hang + pause
 			if not hanging:
 				hang = 0.0
-				dir = global_position.direction_to(Globals.player_gpos)
+				dir = global_position.direction_to(Globals.target_gpos())
 				Fx.flash(global_position, Globals.ORANGE, 8, 0.12)
+	
+		if orbit.size() > 0:
+			hanging = circle()
 	
 	if (state == STATES.shot_enemy or state == STATES.shot_player) and not hanging:
 		var flying = player_speed if state == STATES.shot_player else enemy_speed * Globals.drag(global_position)
+		if state == STATES.shot_enemy:
+			if boom:
+				flying *= come_back()
+				if dead:
+					return
+			if Globals.spin.size() > 0:
+				var turned = Globals.carry(real_pos, delta)
+				if turned != Vector2.ZERO:
+					real_pos += turned
+					dir = dir.rotated(Globals.spin["w"] * delta)
 		real_pos += dir * flying * delta + Globals.wind * delta
 		if state == STATES.shot_enemy and Upgrades.level("gravity") > 0:
 			fall_in(delta)
@@ -185,9 +211,59 @@ func _process(delta):
 			update()
 		else:
 			sprite.scale = Vector2(k * (1.1 + wob), k * (1.0 - wob))
+		if state == STATES.shot_enemy:
+			if kind == "pin":
+				sprite.rotation = time * 15.0
+			elif kind == "note" or kind == "planet":
+				sprite.rotation = 0.25 * sin(time * 9.0)
 		if mod == Enums.MODS.wide and state == STATES.shot_enemy:
 			sprite.rotation += PI / 2
 			sprite.scale *= 1.2
+
+# A juggler's pin slows to a stop, then heads home. Returns its speed as a share of the full one.
+func come_back():
+	if time < BOOM_OUT:
+		return 1.0 - time / BOOM_OUT
+	if sender and is_instance_valid(sender):
+		dir = global_position.direction_to(sender.global_position)
+		if global_position.distance_to(sender.global_position) < 9.0:
+			die()
+	elif time - BOOM_OUT < 0.05:
+		dir = - dir
+	if time > 6.0:
+		die()
+	return min(1.0, (time - BOOM_OUT) / BOOM_OUT)
+
+# One step of a planet's orbit. False once it is free to fly.
+func circle():
+	if time >= orbit["t"] or not sender or not is_instance_valid(sender):
+		orbit = {}
+		dir = global_position.direction_to(Globals.target_gpos())
+		return false
+	var out = orbit["r"] * ease(min(1.0, time * 2.2), 0.5)
+	real_pos = sender.global_position + Vector2.RIGHT.rotated(orbit["a"] + orbit["w"] * time) * out
+	return true
+
+# Chain Reaction: a return that kills goes on to whoever is nearest.
+func pass_on(from):
+	var best = null
+	var best_d = 130.0
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if enemy == from or not is_instance_valid(enemy) or enemy.dead or not enemy.data:
+			continue
+		var d = enemy.global_position.distance_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = enemy
+	if not best:
+		return
+	var next = load("res://scenes/2d/bullet/bullet.tscn").instance()
+	next.state = STATES.shot_player
+	next.is_clone = true
+	next.links = links + 1
+	next.dir = global_position.direction_to(best.global_position)
+	Signals.emit_signal("spawn", next, global_position)
+	Fx.flash(global_position, Globals.CYAN_HI, 10, 0.15)
 
 # Gravity Well: during a stall, bullets nearby drift to the player.
 func fall_in(delta):
@@ -386,6 +462,8 @@ func _on_Bullet_area_entered(area):
 			blast(area)
 		elif kind == "gold":
 			Signals.emit_signal("drop", global_position, "random")
+		if area.dead and links < Upgrades.level("chain"):
+			pass_on(area)
 		Fx.chunks(global_position, Globals.CYAN, 4, 140, 0.7)
 		Fx.puff(global_position, Color(1, 1, 1), 9, 0.1)
 		if pierce > 0:

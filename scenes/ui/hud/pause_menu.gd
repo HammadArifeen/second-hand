@@ -5,8 +5,8 @@ extends Node2D
 const ST = preload("res://scripts/stroke_text.gd")
 const MUTED = Color("7d8799")
 const CX = 192.0
-const TOP = 88.0
-const STEP = 17.0
+const TOP = 82.0
+const STEP = 15.5
 
 var open = false
 var in_run = false
@@ -31,8 +31,8 @@ func _ready():
 	highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(highlight)
 	title = text("PAUSED", 12, Globals.CREAM, Vector2(CX, 54), 1)
-	hint = text("", 3.8, MUTED, Vector2(CX, 188), 1)
-	for id in ["resume", "music", "sound", "shake", "setup", "locker", "end"]:
+	hint = text("", 3.8, MUTED, Vector2(CX, 198), 1)
+	for id in ["resume", "music", "sound", "shake", "setup", "locker", "almanac", "end"]:
 		rows.append({"id": id, "label": text("", 6, Globals.CREAM, Vector2.ZERO), "value": text("", 6, Globals.CREAM, Vector2.ZERO, 2)})
 
 func text(string, size, color, pos, align = 0):
@@ -84,7 +84,7 @@ func refresh():
 		r["label"].position = Vector2(CX - 62, y)
 		r["value"].position = Vector2(CX + 62, y)
 		var id = r["id"]
-		r["label"].text = {"resume": "RESUME" if in_run else "BACK", "music": "MUSIC", "sound": "SOUND", "shake": "SCREEN SHAKE", "setup": "MODE AND WATCH", "locker": "HATS AND RECORDS", "end": "END THIS RUN"}[id]
+		r["label"].text = {"resume": "RESUME" if in_run else "BACK", "music": "MUSIC", "sound": "SOUND", "shake": "SCREEN SHAKE", "setup": "MODE AND WATCH", "locker": "HATS AND RECORDS", "almanac": "ALMANAC", "end": "END THIS RUN"}[id]
 		var value = ""
 		if id == "music" or id == "sound":
 			var v = Settings.get(id)
@@ -127,6 +127,9 @@ func confirm():
 	elif id == "locker":
 		hide_menu()
 		get_parent().locker.show_locker()
+	elif id == "almanac":
+		hide_menu()
+		get_parent().almanac.show_almanac(in_run)
 	elif id == "setup":
 		hide_menu()
 		get_parent().setup.show_setup()

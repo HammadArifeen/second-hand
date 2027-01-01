@@ -25,7 +25,7 @@ func _ready():
 	text("WATCH", 4.4, MUTED, Vector2(28, 109))
 	for i in range(len(Modes.LIST)):
 		var r = box(0, i)
-		texts["m%d" % i] = text(Modes.LIST[i]["name"], 5, Globals.CREAM, Vector2(r.position.x + r.size.x / 2, r.position.y + 7), 1)
+		texts["m%d" % i] = text(Modes.LIST[i]["name"], 4, Globals.CREAM, Vector2(r.position.x + r.size.x / 2, r.position.y + 7), 1)
 		texts["b%d" % i] = text("", 3.8, MUTED, Vector2(r.position.x + r.size.x / 2, r.position.y + 18), 1)
 	for i in range(len(Modes.WATCHES)):
 		var r = box(1, i)
@@ -34,9 +34,9 @@ func _ready():
 		s.position = Vector2(r.position.x + r.size.x / 2, r.position.y + 15)
 		add_child(s)
 		icons.append(s)
-		texts["w%d" % i] = text(Modes.WATCHES[i]["name"], 3.7, Globals.CREAM, Vector2(r.position.x + r.size.x / 2, r.position.y + 31), 1)
+		texts["w%d" % i] = text(Modes.WATCHES[i]["name"], 3.3, Globals.CREAM, Vector2(r.position.x + r.size.x / 2, r.position.y + 31), 1)
 	texts["mode"] = text("", 4.4, Globals.CREAM, Vector2(CX, 85), 1)
-	texts["watch"] = text("", 4.2, Globals.CREAM, Vector2(CX, 167), 1)
+	texts["watch"] = text("", 4.0, Globals.CREAM, Vector2(CX, 167), 1)
 	texts["need"] = text("", 4, Globals.GOLD, Vector2(CX, 179), 1)
 	text("START", 6.5, Globals.INK, START.position + Vector2(START.size.x / 2, 6), 1)
 	texts["hint"] = text("", 3.6, MUTED, Vector2(CX, 228), 1)
@@ -49,7 +49,7 @@ func text(string, size, color, pos, align = 0):
 	return node
 
 func box(which, i):
-	return Rect2(28 + i * 83.5, 45, 78, 29) if which == 0 else Rect2(28 + i * 66.5, 118, 62, 40)
+	return Rect2(28 + i * 55.2, 45, 52, 29) if which == 0 else Rect2(28 + i * 55.2, 118, 52, 40)
 
 func list(which):
 	return Modes.LIST if which == 0 else Modes.WATCHES

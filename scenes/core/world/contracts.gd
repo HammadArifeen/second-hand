@@ -2,13 +2,14 @@ extends Node
 
 # Short goals offered in the middle of a run. Meeting one in time pays out a pickup.
 
-const KINDS = ["return", "graze", "kill", "safe", "tag"]
+const KINDS = ["return", "graze", "kill", "safe", "tag", "cogs"]
 const REST = 14.0 # breather between two contracts
 
 var active = null # {"kind", "text", "goal", "have", "time", "limit"}
 var rest = 0.0
 var order = []
 var graze_base = 0
+var cogs_base = 0
 var due = false
 
 func _ready():
@@ -40,6 +41,8 @@ func _process(delta):
 	active["time"] -= delta
 	if active["kind"] == "graze":
 		count(Records.run["grazes"] - graze_base)
+	elif active["kind"] == "cogs":
+		count(Globals.world.earned - cogs_base)
 	elif active["kind"] == "safe":
 		active["have"] = min(active["goal"], int(active["limit"] - active["time"]))
 	if active == null:
@@ -70,6 +73,10 @@ func start(kind):
 	elif kind == "kill":
 		goal = 5 + hard
 		text = "%d KILLS" % goal
+	elif kind == "cogs":
+		goal = 9 + 2 * hard
+		text = "EARN %d\nCOGS" % goal
+		cogs_base = Globals.world.earned
 	elif kind == "tag":
 		goal = 12 + 4 * hard
 		text = "TAG %d\nBULLETS" % goal

@@ -1,10 +1,10 @@
 extends Area2D
 
 const Rig = preload("res://scripts/rig.gd")
-const KIND_NAMES = ["guard", "shotgunner", "sniper", "drone", "shield", "bomber", "runner", "medic", "boss", "thief", "magician", "agent", "engineer", "sentry"]
-const BOSS_RIGS = ["boss", "boss_clock", "boss_demo", "boss_warden", "boss_dealer", "boss_double"]
-const BOSS_COLORS = [Color("5b2a86"), Color("6b4326"), Color("ff8a2a"), Color("26386b"), Color("2f9a5c"), Color("f4f6fb")]
-const KIND_COLORS = [Color("e0343c"), Color("4a4f60"), Color("f6efdc"), Color("ff9a2e"), Color("2f5fb0"), Color("6b7a3a"), Color("f2c230"), Color("f4f6fb"), Color("5b2a86"), Color("2b2f3a"), Color("3b3f9c"), Color("2a556e"), Color("f2b83a"), Color("565c6e")]
+const KIND_NAMES = ["guard", "shotgunner", "sniper", "drone", "shield", "bomber", "runner", "medic", "boss", "thief", "magician", "agent", "engineer", "sentry", "juggler", "captain", "doll"]
+const BOSS_RIGS = ["boss", "boss_clock", "boss_demo", "boss_warden", "boss_dealer", "boss_double", "boss_conductor", "boss_astronomer"]
+const BOSS_COLORS = [Color("5b2a86"), Color("6b4326"), Color("ff8a2a"), Color("26386b"), Color("2f9a5c"), Color("f4f6fb"), Color("1c1e2b"), Color("2b2f7a")]
+const KIND_COLORS = [Color("e0343c"), Color("4a4f60"), Color("f6efdc"), Color("ff9a2e"), Color("2f5fb0"), Color("6b7a3a"), Color("f2c230"), Color("f4f6fb"), Color("5b2a86"), Color("2b2f3a"), Color("3b3f9c"), Color("2a556e"), Color("f2b83a"), Color("565c6e"), Color("ff5fb0"), Color("26457f"), Color("d8323c")]
 
 export (Resource) var data setget set_data
 
@@ -43,6 +43,10 @@ var frozen = 0.0 # seconds left of a deep freeze
 var chill = 0.0 # seconds left of being slowed
 var build_t = 2.0 # until an engineer puts up the next sentry
 var sentries = []
+var rally = 0.0 # seconds left of hearing a captain
+const RALLY_PACE = 1.5
+const RALLY_R = 78.0
+const DOLL_SIZE = [0.78, 1.0, 1.25]
 const CHILL_PACE = 0.5
 const AGENT_SPEED = 52.0
 const MIRROR_SPEED = 74.0
@@ -71,7 +75,8 @@ func set_data(new):
 func build():
 	rig = Rig.new()
 	add_child(rig)
-	rig.setup(BOSS_RIGS[data.boss_type] if data.boss else KIND_NAMES[data.kind], 1.5 if data.boss else 1.0)
+	var big = 1.5 if data.boss else (DOLL_SIZE[data.tier] if data.kind == Enums.KINDS.doll else 1.0)
+	rig.setup(BOSS_RIGS[data.boss_type] if data.boss else KIND_NAMES[data.kind], big)
 	if data.elite:
 		rig.add_crown()
 	rig.size = 0.0
@@ -86,7 +91,8 @@ func _process(delta):
 		delta = Globals.real(delta)
 	if not dead:
 		chill = max(0.0, chill - delta)
-		$Turret.pace = CHILL_PACE if chill > 0.0 else 1.0
+		rally = max(0.0, rally - delta)
+		$Turret.pace = CHILL_PACE if chill > 0.0 else (RALLY_PACE if rally > 0.0 else 1.0)
 		if frozen > 0.0:
 			frozen -= delta
 			$Turret.hold(frozen > 0.0)
@@ -122,7 +128,12 @@ func _process(delta):
 			self.state = STATES.attack
 	
 	var pace = Globals.slow_factor * Globals.drag(global_position) * (CHILL_PACE if chill > 0.0 else 1.0)
-	self.position += dir * speed * delta * pace
+	self.position += dir * speed * delta * pace + Globals.carry(global_position, delta)
+	if data.boss and data.boss_type == 7:
+		# the black hole lasts as long as the attack
+		Globals.pull = {"c": global_position, "k": 34.0} if not dead and $Turret.pattern == 3 and $Turret.burst_left > 0 else {}
+	if data.kind == Enums.KINDS.captain and not dead:
+		lead()
 	if data.kind == Enums.KINDS.engineer and not dead:
 		engineer(delta)
 	if data.kind == Enums.KINDS.medic and not dead:
@@ -222,11 +233,31 @@ func engineer(delta):
 	Sfx.play_at("build", global_position, 1.0, 0.05)
 	Fx.puff(at, Color("ffe27a"), 12, 0.15)
 
+# Everyone within earshot of a captain fires faster.
+func lead():
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e == self or not is_instance_valid(e) or e.dead or not e.data or e.data.boss or e.data.kind == Enums.KINDS.captain:
+			continue
+		if e.global_position.distance_to(global_position) < RALLY_R:
+			e.rally = 0.25
+
+# The next doll climbs out of this one.
+func open_up():
+	var inner = EnemyData.new()
+	inner.roll(Enums.KINDS.doll)
+	inner.nest(data.tier - 1)
+	var doll = load("res://scenes/2d/enemy/enemy.tscn").instance()
+	doll.data = inner
+	Signals.emit_signal("spawn", doll, global_position)
+	Sfx.play_at("pop", global_position, 1.0 if data.tier == 2 else 1.3, 0.05)
+
 # How much harder a returned shot hits this one.
 func hurt_mult():
 	var k = 1.0
 	if data.elite or data.boss:
 		k += 0.4 * Upgrades.level("hunter")
+	if hp >= data.max_hp:
+		k += 0.5 * Upgrades.level("first")
 	if chill > 0.0 and Upgrades.level("zero") > 0:
 		k *= 1.5
 	return k
@@ -418,6 +449,19 @@ func _draw():
 	if data.kind == Enums.KINDS.agent and stalled():
 		# a ring that shows he is still moving
 		draw_arc(Vector2(0, 2), 12.0, 0, TAU, 28, Color(1, 0.35, 0.3, 0.8), 1.2, true)
+	if data.kind == Enums.KINDS.captain:
+		var beat = fmod(OS.get_ticks_msec() * 0.001, 1.0)
+		draw_arc(Vector2(0, 2), RALLY_R * beat, 0, TAU, 48, Color(1, 0.82, 0.25, 0.35 * (1.0 - beat)), 1.2, true)
+	if rally > 0.0:
+		# chevrons over whoever is being urged on
+		for i in range(2):
+			var y = - 24.0 - i * 3.0 - 1.5 * sin(OS.get_ticks_msec() * 0.012)
+			draw_line(Vector2( - 3, y + 2), Vector2(0, y), Globals.GOLD, 1.2, true)
+			draw_line(Vector2(3, y + 2), Vector2(0, y), Globals.GOLD, 1.2, true)
+	if data.boss and data.boss_type == 7 and Globals.pull.size() > 0:
+		for i in range(4):
+			var k = 1.0 - fposmod(OS.get_ticks_msec() * 0.0009 + i * 0.25, 1.0)
+			draw_arc(Vector2(0, 2), 24.0 + 80.0 * k, 0, TAU, 56, Color(0.7, 0.6, 1.0, 0.45 * (1.0 - k)), 1.4, true)
 	if frozen > 0.0:
 		draw_rect(Rect2( - 9, - 13, 18, 24), Color(0.6, 0.9, 1.0, 0.35))
 		draw_rect(Rect2( - 9, - 13, 18, 24), Color(0.85, 0.97, 1.0, 0.8), false, 1.0)
@@ -486,6 +530,8 @@ func die(loud = true):
 	if not dead:
 		dead = true
 		z_index = 1
+		if data.boss and data.boss_type == 7:
+			Globals.pull = {}
 		$Turret.queue_free()
 		if loud:
 			var drone = data.kind == Enums.KINDS.drone
@@ -501,6 +547,8 @@ func die(loud = true):
 			for s in sentries:
 				if is_instance_valid(s) and not s.dead and s.is_inside_tree():
 					s.hp -= s.hp
+			if data.kind == Enums.KINDS.doll and data.tier > 0:
+				open_up()
 			if data.elite or carrying:
 				Signals.emit_signal("drop", global_position, "random")
 			if data.boss:

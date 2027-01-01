@@ -24,10 +24,33 @@ var boss_n = 0
 var boss = null
 var decals
 var heart_base = 10.0
-const TIMED = ["wind", "rush", "magnet", "recall", "armor", "freeze", "double"]
+const TIMED = ["wind", "rush", "magnet", "recall", "armor", "freeze", "double", "purse"]
 var kills = 0 # every kill, also in a boss rush, where the score counts bosses
 var contracts
 var boss_order = [] # the bosses, shuffled for each run
+var cogs = 0
+var earned = 0 # cogs of the whole run, spent or not
+var loose = 0.0 # parts of a cog still owed
+var shop_due = false
+var shop_wait = 0.0
+var visits = 0
+var clock = 0.0 # seconds left of Two Minutes
+var stop_n = 1 # which location of the world tour this is
+var tour_due = false
+const CLOCK_TIME = 120.0
+const CLOCK_HIT = 5.0
+const TOUR_STEP = 12
+
+# Said once, the first time one of them turns up.
+const WARNINGS = {
+	Enums.KINDS.thief: "THIEF! CATCH IT DURING A STALL", 
+	Enums.KINDS.magician: "A MAGICIAN: WATCH THE CURVE", 
+	Enums.KINDS.agent: "TIME AGENT: STALLS DO NOT STOP HIM", 
+	Enums.KINDS.engineer: "ENGINEER: BEAT HIM TO STOP HIS SENTRIES", 
+	Enums.KINDS.juggler: "JUGGLER: WHAT HE THROWS COMES BACK", 
+	Enums.KINDS.captain: "CAPTAIN: HIS CREW FIRES FASTER", 
+	Enums.KINDS.doll: "NESTING DOLL: THERE IS ALWAYS ANOTHER", 
+}
 
 var bg: Sprite
 var textures = {}
@@ -42,6 +65,9 @@ func _ready():
 	Signals.connect("upgrade_picked", self, "on_upgrade_picked")
 	Signals.connect("drop", self, "on_drop")
 	Signals.connect("boss_killed", self, "on_boss_killed")
+	Signals.connect("defeated", self, "on_defeated")
+	Signals.connect("returned", self, "on_returned")
+	Signals.connect("contract_over", self, "on_contract_over")
 	heart_base = $HeartTimer.wait_time
 	for mod in Enums.MODS.values():
 		if mod != Enums.MODS.none:
@@ -71,14 +97,28 @@ func _ready():
 func on_env_changed():
 	bg.texture = textures[Globals.env["key"]]
 
-func _process(_delta):
+func _process(delta):
 	if dead:
 		return
+	if Modes.current == "clock":
+		run_clock(delta)
+		if dead:
+			return
+	var p = Globals.player
+	if tour_due and not boss_alive and p.state == p.STATES.dodge:
+		move_on()
+	if shop_due and pending_upgrades <= 0 and $UpgradeTimer.is_stopped() and p.state != p.STATES.slowdown:
+		shop_wait -= delta
+		if shop_wait <= 0.0:
+			shop_due = false
+			visits += 1
+			Signals.emit_signal("shop_open", visits)
 	
 	# the Warden keeps two guards around, the others one
 	var cap = max_enemies
 	if boss_alive:
 		cap = min(max_enemies, 3 if boss and is_instance_valid(boss) and boss.data.boss_type == 3 else 2)
+	cap += Upgrades.level("crowd")
 	if enemy_count < cap and $EnemyTimer.is_stopped():
 		$EnemyTimer.start()
 
@@ -102,16 +142,10 @@ func spawn_enemy():
 		# the ones that do not shoot need company, and one of each at a time is plenty
 		if data.no_gun and (enemy_count <= 1 or count_kind(Enums.KINDS.runner) + count_kind(Enums.KINDS.thief) >= 1):
 			data.roll(Enums.KINDS.guard)
-		if data.kind in [Enums.KINDS.medic, Enums.KINDS.magician, Enums.KINDS.agent, Enums.KINDS.engineer] and count_kind(data.kind) >= 1:
+		if data.kind in [Enums.KINDS.medic, Enums.KINDS.magician, Enums.KINDS.agent, Enums.KINDS.engineer, Enums.KINDS.captain, Enums.KINDS.doll] and count_kind(data.kind) >= 1:
 			data.roll(Enums.KINDS.guard)
-		if data.kind == Enums.KINDS.thief and Records.first_time("thief"):
-			Signals.emit_signal("announce", "THIEF! CATCH IT DURING A STALL")
-		elif data.kind == Enums.KINDS.magician and Records.first_time("magician"):
-			Signals.emit_signal("announce", "A MAGICIAN: WATCH THE CURVE")
-		elif data.kind == Enums.KINDS.agent and Records.first_time("agent"):
-			Signals.emit_signal("announce", "TIME AGENT: STALLS DO NOT STOP HIM")
-		elif data.kind == Enums.KINDS.engineer and Records.first_time("engineer"):
-			Signals.emit_signal("announce", "ENGINEER: BEAT HIM TO STOP HIS SENTRIES")
+		if WARNINGS.has(data.kind) and Records.first_time(Enums.KINDS.keys()[data.kind]):
+			Signals.emit_signal("announce", WARNINGS[data.kind])
 		var heat = Globals.heat()
 		var odds = clamp(0.12 + (heat - 60) * 0.002, 0.12, 0.3)
 		if Modes.is_on("elite"):
@@ -140,7 +174,9 @@ func on_drop(gpos, kind):
 	if dead:
 		return
 	if kind == "random":
-		kind = TIMED[Globals.rng.randi() % len(TIMED)]
+		kind = lucky_dip()
+	if kind == "heart" and Upgrades.level("cracked") > 0:
+		kind = lucky_dip()
 	var p = pickup_scene.instance()
 	p.kind = kind
 	var pos = Globals.push_out(gpos, 10.0)["pos"]
@@ -155,6 +191,8 @@ func on_boss_killed(gpos):
 	boss_alive = false
 	boss = null
 	on_drop(gpos, "heart")
+	shop_due = true
+	shop_wait = 0.9
 	Upgrades.force_rare = true
 	pending_upgrades += 1
 	if $UpgradeTimer.is_stopped():
@@ -188,7 +226,9 @@ func on_enemy_killed():
 	if Modes.current == "rush":
 		return
 	set_score(score + 1)
-	if score > 200:
+	if Modes.current == "clock":
+		max_enemies = 5 if score > 25 else (4 if score > 8 else 3)
+	elif score > 200:
 		max_enemies = 6
 	elif score > 100:
 		max_enemies = 5
@@ -199,8 +239,10 @@ func on_enemy_killed():
 	if Modes.is_on("double") and score > 5:
 		max_enemies += 1
 	
-	if score % 25 == 0:
+	if score % 25 == 0 and Modes.current != "clock":
 		boss_due = true
+	if score % TOUR_STEP == 0 and Modes.current == "tour":
+		tour_due = true
 	if score % 10 == 0:
 		pending_upgrades += 1
 		if $UpgradeTimer.is_stopped():
@@ -213,6 +255,75 @@ func on_enemy_killed():
 		$ModTimer.start()
 	elif score % 10 == 2 and score >= 12:
 		contracts.offer()
+
+# ---------------------------------------------------------------- cogs
+func lucky_dip():
+	var kind = TIMED[Globals.rng.randi() % len(TIMED)]
+	return "wind" if kind == "purse" and Modes.current == "clock" else kind
+
+func earn(amount):
+	if dead:
+		return
+	loose += amount * (1.0 + 0.5 * Upgrades.level("interest")) * (1 + Upgrades.level("crowd")) * (2 if Modes.is_on("market") else 1)
+	cogs += int(loose + 0.001)
+	earned += int(loose + 0.001)
+	loose = max(0.0, loose - int(loose + 0.001))
+
+func spend(amount):
+	if amount > cogs:
+		return false
+	cogs -= amount
+	if amount > 0:
+		Records.add("spent", amount)
+	return true
+
+func on_defeated(data):
+	if data.boss:
+		earn(20 if Modes.current == "rush" else 12)
+	else:
+		earn(3 if data.elite else 1)
+
+func on_returned(count, _gpos):
+	if count >= 5:
+		earn(2)
+
+func on_contract_over(_contract, won):
+	if won:
+		earn(5)
+
+# ---------------------------------------------------------------- two minutes and world tour
+# Runs on game time, so a stall all but stops it.
+func run_clock(delta):
+	var was = int(ceil(clock))
+	clock -= delta
+	if clock <= 10.0 and int(ceil(clock)) < was:
+		Sfx.play("tick", 1.2, 0.0, 8.0)
+	if clock <= 0.0:
+		clock = 0.0
+		Globals.player.give_up()
+
+func lose_time():
+	clock = max(0.01, clock - CLOCK_HIT)
+	Signals.emit_signal("popup", "-5 SECONDS", Globals.player_gpos, Globals.RED)
+
+func move_on():
+	tour_due = false
+	stop_n += 1
+	Records.peak("best_tour", stop_n)
+	for n in get_children():
+		if n.has_method("hurts_player") and not n.dead and n.hurts_player():
+			n.die()
+	get_node("Hazards").clear()
+	decals.clear()
+	Globals.next_env()
+	for n in get_children():
+		if n is preload("res://scenes/2d/pickup/pickup.gd"):
+			n.position = Globals.push_out(n.position, 10.0)["pos"]
+	# a moment to get your bearings
+	Globals.player.state = Globals.player.STATES.ghost
+	Sfx.play("rewind", 1.25)
+	Fx.ring(Globals.player_gpos, Globals.env["accent"], 8, 190, 0.5)
+	Signals.emit_signal("shake", 2.0)
 
 func set_score(value):
 	score = value
@@ -256,7 +367,9 @@ func _on_EnemyTimer_timeout():
 func _on_HeartTimer_timeout():
 	var p = pickup_scene.instance()
 	if Globals.heat() >= 6 and Globals.rng.randf() < 0.35:
-		p.kind = TIMED[Globals.rng.randi() % len(TIMED)]
+		p.kind = lucky_dip()
+	elif Modes.current == "clock" or Upgrades.level("cracked") > 0:
+		p.kind = lucky_dip()
 	spawn(p, get_pos())
 
 func on_reset():
@@ -274,7 +387,17 @@ func on_reset():
 	kills = 0
 	Globals.score = 0
 	enemy_count = 0
-	max_enemies = 2
+	max_enemies = 3 if Modes.current == "clock" else 2
+	cogs = 0
+	earned = 0
+	loose = 0.0
+	shop_due = false
+	visits = 0
+	clock = CLOCK_TIME
+	stop_n = 1
+	tour_due = false
+	Globals.pull = {}
+	Globals.decoy = null
 	mod_i = 0
 	pos_queue = []
 	boss_due = Modes.current == "rush"
@@ -287,7 +410,7 @@ func on_reset():
 	$HeartTimer.start()
 	for id in Modes.start_edges():
 		Upgrades.add(id)
-	pending_upgrades = 3 if Modes.current == "rush" else 0
+	pending_upgrades = {"rush": 3, "clock": 1}.get(Modes.current, 0)
 	if pending_upgrades > 0:
 		$UpgradeTimer.start()
 

@@ -31,6 +31,10 @@ var tags = 0
 var hitstop = 0.0
 var wind = Vector2.ZERO
 var slow_factor = 1.0
+var decoy = null # what Afterimage leaves behind; enemies aim at it while it stands
+var pull = {} # the Astronomer's black hole: {"c", "k"}, drawing the player in at k a second
+var spin = {} # the turning carousel: {"c", "r", "w"}, in radians a second
+var ice = false # the floor is slippery
 var leak = {} # the lab's time leak: {"c", "r", "k"}, where everything moves k times as fast
 
 # Engine.time_scale as it was when this frame's delta was measured.
@@ -66,7 +70,21 @@ func set_env(i):
 
 # How far along the run is, for anything that gets harder. A boss rush counts bosses, not kills.
 func heat():
-	return 14 + score * 9 if Modes.current == "rush" else score
+	if Modes.current == "rush":
+		return 14 + score * 9
+	return score + 10 if Modes.current == "clock" else score
+
+# What enemies shoot at.
+func target_gpos():
+	if decoy and is_instance_valid(decoy):
+		return decoy.global_position
+	return get_player_gpos()
+
+# How far a turning floor moves something standing at pos.
+func carry(pos, delta):
+	if spin.size() == 0 or pos.distance_to(spin["c"]) > spin["r"]:
+		return Vector2.ZERO
+	return spin["c"] + (pos - spin["c"]).rotated(spin["w"] * delta) - pos
 
 # Speed left to something standing at pos.
 func drag(pos):
@@ -76,6 +94,9 @@ func next_env():
 	var forced = OS.get_environment("SH_ENV")
 	if OS.is_debug_build() and forced != "":
 		set_env(int(forced) % len(Environments.LIST))
+		return
+	if Modes.current == "tour":
+		set_env(Modes.next_room(env_index))
 		return
 	if Modes.fixed_env() >= 0:
 		set_env(Modes.fixed_env())

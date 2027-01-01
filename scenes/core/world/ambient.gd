@@ -595,3 +595,81 @@ func o_theatre():
 		var p = Vector2(192 + cos(a) * 78.0, 130 + sin(a * 1.7) * 56.0)
 		over.draw_circle(p, 27.0, Color(1, 0.96, 0.75, 0.05))
 		over.draw_circle(p, 20.0, Color(1, 0.96, 0.75, 0.06))
+
+# ---------------------------------------------------------------- carnival
+var ride_a = 0.0
+
+func g_carnival():
+	var c = Vector2(192, 128)
+	# the turntable is painted into the backdrop; once it moves, draw it again on top
+	if Globals.spin.size() > 0:
+		ride_a += Globals.spin["w"] * get_process_delta_time()
+	if Globals.spin.size() > 0 or abs(ride_a) > 0.001:
+		draw_circle(c, 50.0, Color("c43a4e"))
+		for i in range(8):
+			wedge(c, 50.0, ride_a + i * TAU / 8.0, ride_a + i * TAU / 8.0 + TAU / 16.0, Color("f0d9a8"))
+		draw_circle(c, 15.0, INK)
+		draw_circle(c, 13.6, Color("ffcf4a"))
+		draw_circle(c, 9.0, Color("c43a4e"))
+	# bulbs chasing round the rim
+	for i in range(24):
+		if (i + int(t * 5.0)) % 3 == 0:
+			draw_circle(c + Vector2.RIGHT.rotated(i * TAU / 24.0) * 52.5, 2.0, Color("ffe27a"))
+	# popcorn jumping in the cart
+	for i in range(4):
+		var k = fposmod(t * 1.6 + rnd[i], 1.0)
+		draw_circle(Vector2(271 + i * 6.0, 53.0 - 7.0 * sin(k * PI)), 1.5, Color("fff6d8"))
+	# flags along the awning
+	for i in range(16):
+		var x = 72.0 + i * 16
+		var w = sin(t * 3.0 + i) * 1.2
+		draw_colored_polygon(PoolVector2Array([Vector2(x - 3, 17), Vector2(x + 3, 17), Vector2(x + w, 22.5)]), PARTY[i % 4])
+	# carousel horses going by between the tents, and people looking on
+	for i in range(6):
+		var x0 = SIDES[i % 2]
+		var y = 78.0 + (i / 2) * 84.0
+		var k = loop(11.0, 74.0, i * 31.0) - 8.0
+		if k > 6.0 and k < 53.0:
+			draw_texture_rect(HORSES[i % 3], Rect2(x0 + k - 9, y - 9 + sin(t * 3.0 + i) * 2.5, 18, 18), false, Color(0.5, 0.5, 0.6))
+		person(Vector2(x0 + 12 + rnd[i] * 34.0, y + 14.0), PARTY[i % 4], 5.0, i * 1.7, 0.4)
+
+const HORSES = [preload("res://assets/gfx/p_horse_0.png"), preload("res://assets/gfx/p_horse_1.png"), preload("res://assets/gfx/p_horse_2.png")]
+
+func o_carnival():
+	# balloons that got away
+	for i in range(3):
+		var y = 250.0 - loop(13.0, 300.0, i * 100.0)
+		var at = Vector2(96.0 + i * 92.0 + sin(t * 0.8 + i) * 9.0, y)
+		over.draw_line(at + Vector2(0, 4), at + Vector2(sin(t * 2.0 + i), 13), Color(1, 1, 1, 0.35), 0.7)
+		over.draw_circle(at, 4.4, alpha(INK, 0.45))
+		over.draw_circle(at, 3.7, alpha(PARTY[i], 0.6))
+
+# ---------------------------------------------------------------- ice rink
+func g_rink():
+	# glints on the ice
+	for i in range(12):
+		var k = fposmod(t * 0.35 + rnd[i], 1.0)
+		var at = Vector2(78.0 + rnd[i + 12] * 228.0, 30.0 + rnd[i + 24] * 196.0)
+		var s = 3.0 * sin(k * PI)
+		if not Globals.in_cover(at, 3.0):
+			draw_line(at - Vector2(s, 0), at + Vector2(s, 0), Color(1, 1, 1, 0.7), 0.8)
+			draw_line(at - Vector2(0, s), at + Vector2(0, s), Color(1, 1, 1, 0.7), 0.8)
+	# the resurfacer's beacon
+	var on = fmod(t, 1.0) < 0.5
+	draw_circle(Vector2(164, 41), 2.6, INK)
+	draw_circle(Vector2(164, 41), 1.9, Color("ff9a2e") if on else Color("7a4a1a"))
+	# the crowd, doing a wave
+	for i in range(48):
+		var x0 = SIDES[i % 2]
+		var n = i / 2
+		if rnd[i] < 0.25:
+			continue
+		var at = Vector2(x0 + 11 + (n % 3) * 19, 12.0 + (n / 3) * 32.0)
+		var up = pow(max(0.0, sin(t * 1.4 - n / 3 * 0.7)), 6)
+		person(at - Vector2(0, 5.0 * up), PARTY[i % 4], 1.5, i * 1.3, 0.4)
+
+func o_rink():
+	# cold breath rising off the ice
+	for i in range(5):
+		var x = loop(9.0, 330.0, i * 66.0) + 30.0
+		over.draw_circle(Vector2(x, 60.0 + i * 36.0), 26.0, Color(1, 1, 1, 0.035))
